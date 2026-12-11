@@ -132,6 +132,25 @@ jobs:
         shell: pwsh
         working-directory: solidcraft
         run: ./packaging/windows/package.ps1 -Arch x64
+      # DXC beside the exe: without it Direct3D 12 compiles shaders with FXC, and the cat's
+      # pipelines take minutes instead of seconds. Both packages must carry both DLLs.
+      - name: Check the packages carry DXC
+        shell: pwsh
+        working-directory: solidcraft
+        run: |
+          $zip = Get-ChildItem dist/release/*-portable.zip | Select-Object -First 1
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $names = [IO.Compression.ZipFile]::OpenRead($zip.FullName).Entries | ForEach-Object { $_.Name }
+          foreach ($dll in 'dxcompiler.dll', 'dxil.dll') {
+            if ($names -notcontains $dll) { throw "$($zip.Name) has no $dll" }
+          }
+          $msi = Get-ChildItem dist/release/*.msi | Select-Object -First 1
+          $out = Join-Path $env:RUNNER_TEMP 'msi-files'
+          Start-Process msiexec -ArgumentList '/a', "`"$($msi.FullName)`"", '/qn', "TARGETDIR=`"$out`"" -Wait
+          foreach ($dll in 'dxcompiler.dll', 'dxil.dll') {
+            if (-not (Get-ChildItem -Recurse $out -Filter $dll)) { throw "$($msi.Name) has no $dll" }
+          }
+          Write-Output "ok: both packages carry dxcompiler.dll and dxil.dll"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows-x64
