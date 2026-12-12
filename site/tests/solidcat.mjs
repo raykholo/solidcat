@@ -339,8 +339,11 @@ async function session(locale, catOnly = false) {
       assert(names.some(name => /^solidcat(-dark)?$/.test(name)), `theme preferences ${JSON.stringify(names)}`);
     });
     if (catOnly) {
+      console.log(`${locale} WebGPU: app scenes`);
       await appScenes({ page, call, directory, catLines, url });
+      console.log(`${locale} WebGPU: interactive cat`);
       await interactiveCat({ page, call, click, directory });
+      console.log(`${locale} WebGPU: done`);
       assert.deepEqual(errors, [], 'EN WebGPU console errors');
       return { locale, webgpu: true };
     }
@@ -433,5 +436,18 @@ async function session(locale, catOnly = false) {
 }
 
 const fresh = [await freshColors('light'), await freshColors('dark')];
-const results = [await session('en-US'), await session('de-DE'), await session('en-US', true)];
+// The WebGPU cat session runs on a software adapter. Now and then its page stops answering and the session
+// never ends (twice it held the job until the step timed out), so it gets 12 minutes, then one more try in a new browser.
+const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_, reject) =>
+  setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
+const catSession = async () => {
+  try { return await limit(session('en-US', true), 12, 'the WebGPU cat session'); } catch (error) {
+    if (!/did not finish/.test(error.message)) throw error;
+    console.log(`${error.message}; trying it once more in a new browser`);
+    return { ...(await limit(session('en-US', true), 12, 'the WebGPU cat session, second try')), retried: true };
+  }
+};
+const results = [await session('en-US'), await session('de-DE'), await catSession()];
 console.log(JSON.stringify({ passed: true, fresh, results }));
+// A browser left behind by a stopped first try would keep the process alive.
+process.exit(0);
