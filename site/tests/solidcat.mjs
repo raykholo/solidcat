@@ -385,8 +385,14 @@ async function session(locale, catOnly = false) {
       await page.waitForTimeout(700);
       const item = `menu:ui.navigatorStyle:${de ? 'Würfel' : 'Cube'}`;
       assert(await waitFor(item), `${item} in the navigator menu`);
+      const menu = (await call('ui.handles', { prefix: 'menu:' })).map(h => `${h.id ?? h.handle ?? h.name}@${Math.round(h.x)},${Math.round(h.y)}`);
+      await page.screenshot({ path: resolve(directory, `solidcat-${short}-cube-menu.png`) });
       await click(item);
-      assert(await waitFor('cat_cube:on'), 'the cube navigator is drawn');
+      if (!(await waitFor('cat_cube:on'))) {
+        await page.screenshot({ path: resolve(directory, `solidcat-${short}-cube-after.png`) });
+        const nav = (await call('ui.handles', { prefix: 'cat_' })).map(h => h.id ?? h.handle ?? h.name).filter(n => /:on$/.test(n));
+        assert.fail(`the cube navigator is drawn (clicked ${item} at ${await at(item).catch(() => 'gone')}; menu ${menu.join(' ')}; drawn ${nav.join(' ') || 'none'})`);
+      }
     });
     await step('nothing left the page', async () => {
       assert.deepEqual(outside, [], 'requests to other sites (including metrics.solidcraft.io)');
