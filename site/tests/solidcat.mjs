@@ -247,6 +247,8 @@ async function session(locale, catOnly = false) {
   const browser = await chromium.launch({ args: catOnly ? WEBGPU_ARGS : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   const catLines = [];
   const steps = [];
+  // Clicks the browser lost once and the step retried; kept in the evidence.
+  const retries = [];
   const shots = [];
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1600, height: 900 }, locale });
@@ -357,14 +359,22 @@ async function session(locale, catOnly = false) {
       await call('ui.camera', ISO);
       await settled();
       assert(await waitFor('cat_nav:face:front'), 'front face handle');
-      await click('cat_nav:face:front');
-      // The turn glides and may start a few frames after the click: wait for it to arrive, then settle.
-      let cam = await call('ui.camera', {});
-      for (let i = 0; i < 40 && !(close(cam.yaw, 0) && close(cam.pitch, 0)); i++) {
-        await page.waitForTimeout(250);
+      let cam;
+      // One retry: on the hosted runner the German session has lost one navigator click per run
+      // (a different one each time). A second lost click, or a wrong turn, still fails.
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        await click('cat_nav:face:front');
+        // The turn glides and may start a few frames after the click: wait for it to arrive, then settle.
         cam = await call('ui.camera', {});
+        for (let i = 0; i < 40 && !(close(cam.yaw, 0) && close(cam.pitch, 0)); i++) {
+          await page.waitForTimeout(250);
+          cam = await call('ui.camera', {});
+        }
+        cam = await settled();
+        if (close(cam.yaw, 0) && close(cam.pitch, 0)) break;
+        if (attempt === 1 && close(cam.yaw, ISO.yaw) && close(cam.pitch, ISO.pitch)) retries.push('tree click');
+        else break;
       }
-      cam = await settled();
       assert(close(cam.yaw, 0) && close(cam.pitch, 0), `yaw ${cam.yaw}, pitch ${cam.pitch}`);
     });
     await step('tree at 200%', async () => {
@@ -380,15 +390,25 @@ async function session(locale, catOnly = false) {
       await call('ui.camera', ISO);
       await settled();
       assert(await waitFor('cat_nav:face:front'), 'front face handle');
-      const [x, y] = await at('cat_nav:face:front');
-      await call('ui.click', { x, y, button: 'right' });
-      await page.waitForTimeout(700);
       const item = `menu:ui.navigatorStyle:${de ? 'Würfel' : 'Cube'}`;
-      assert(await waitFor(item), `${item} in the navigator menu`);
-      const menu = (await call('ui.handles', { prefix: 'menu:' })).map(h => `${h.id ?? h.handle ?? h.name}@${Math.round(h.x)},${Math.round(h.y)}`);
-      await page.screenshot({ path: resolve(directory, `solidcat-${short}-cube-menu.png`) });
-      await click(item);
-      if (!(await waitFor('cat_cube:on'))) {
+      let menu = [];
+      // One retry, as for the tree click above: the menu is opened again and Cube picked again.
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const [x, y] = await at('cat_nav:face:front');
+        await call('ui.click', { x, y, button: 'right' });
+        await page.waitForTimeout(700);
+        assert(await waitFor(item), `${item} in the navigator menu`);
+        menu = (await call('ui.handles', { prefix: 'menu:' })).map(h => `${h.id ?? h.handle ?? h.name}@${Math.round(h.x)},${Math.round(h.y)}`);
+        if (attempt === 1) await page.screenshot({ path: resolve(directory, `solidcat-${short}-cube-menu.png`) });
+        await click(item);
+        if (await waitFor('cat_cube:on')) break;
+        if (attempt === 1 && (await shown('cat_tree:on'))) {
+          retries.push('cube pick');
+          await call('ui.key', { key: 'Escape' }).catch(() => {});
+          await page.waitForTimeout(500);
+        } else break;
+      }
+      if (!(await waitFor('cat_cube:on', true))) {
         await page.screenshot({ path: resolve(directory, `solidcat-${short}-cube-after.png`) });
         const nav = (await call('ui.handles', { prefix: 'cat_' })).map(h => h.id ?? h.handle ?? h.name).filter(n => /:on$/.test(n));
         assert.fail(`the cube navigator is drawn (clicked ${item} at ${await at(item).catch(() => 'gone')}; menu ${menu.join(' ')}; drawn ${nav.join(' ') || 'none'})`);
@@ -397,7 +417,7 @@ async function session(locale, catOnly = false) {
     await step('nothing left the page', async () => {
       assert.deepEqual(outside, [], 'requests to other sites (including metrics.solidcraft.io)');
     });
-    const result = { locale, steps, shots, outside, errors };
+    const result = { locale, steps, retries, shots, outside, errors };
     writeFileSync(resolve(directory, `solidcat-${short}.json`), JSON.stringify(result, null, 2));
     assert.deepEqual(steps.filter(s => s.includes('FAILED')), [], `${locale}: every step works`);
     assert.deepEqual(errors, [], `${locale}: console errors`);
