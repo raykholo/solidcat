@@ -13,11 +13,14 @@ export const WEBGPU_ARGS = [
 const media = resolve(dirname(fileURLToPath(import.meta.url)), '../../media');
 async function encode(args) {
   await new Promise((done, reject) => {
-    const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+    // stdin closed: ffmpeg must never wait on it. A stuck encode is killed after 3 minutes and named.
+    const child = spawn('ffmpeg', ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', ...args],
+      { stdio: ['ignore', 'ignore', 'pipe'] });
     let error = '';
+    const timer = setTimeout(() => { error += 'killed after 3 minutes'; child.kill('SIGKILL'); }, 180_000);
     child.stderr.on('data', chunk => { error += chunk; });
-    child.on('error', reject);
-    child.on('close', code => code === 0 ? done() : reject(new Error(`ffmpeg (${code}): ${error}`)));
+    child.on('error', error => { clearTimeout(timer); reject(error); });
+    child.on('close', code => { clearTimeout(timer); code === 0 ? done() : reject(new Error(`ffmpeg (${code}): ${error}`)); });
   });
 }
 
@@ -37,6 +40,7 @@ export async function appScenes({ page, call, directory, catLines }) {
       ['pounce', 14, 230], ['walk-over', 20, 650], ['stalk-hunt', 90, null], ['roam', 48, 'path'], ['nudge', 75, 'nudge'],
     ]) {
       const lineStart = catLines.length;
+      console.log(`scene ${name}: start`);
       // A new app instance resets the visit; do not click the cat or alter its shader.
       await page.reload();
       await page.waitForFunction(() => typeof window.solidcraft?.request === 'function');
@@ -165,7 +169,7 @@ export async function appScenes({ page, call, directory, catLines }) {
         await encode(['-framerate', String(record.actualFps), '-i', resolve(frames, '%05d.png'),
           '-filter_complex', `[0:v]fps=12,scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,split[a][b];[a]palettegen[p];[b][p]paletteuse`,
           '-loop', '0', app]);
-        if (!wholeView) await encode(['-stream_loop', '-1', '-i', reference, '-i', app,
+        if (!wholeView) await encode(['-stream_loop', '30', '-i', reference, '-i', app,
           '-filter_complex', '[0:v]fps=12,setpts=PTS-STARTPTS[l];[1:v]fps=12,setpts=PTS-STARTPTS[r];[l][r]hstack=shortest=1,split[a][b];[a]palettegen[p];[b][p]paletteuse',
           '-loop', '0', resolve(directory, `solidcat-app-vs-readme-${name}.gif`)]);
         assert(logs.some(l => /cat: running/.test(l)), `${name}: cat never running; see WebGPU console log`);

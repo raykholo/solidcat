@@ -441,10 +441,10 @@ const fresh = [await freshColors('light'), await freshColors('dark')];
 const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_, reject) =>
   setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
 const catSession = async () => {
-  try { return await limit(session('en-US', true), 12, 'the WebGPU cat session'); } catch (error) {
+  try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
     if (!/did not finish/.test(error.message)) throw error;
     console.log(`${error.message}; trying it once more in a new browser`);
-    return { ...(await limit(session('en-US', true), 12, 'the WebGPU cat session, second try')), retried: true };
+    return { ...(await limit(session('en-US', true), 18, 'the WebGPU cat session, second try')), retried: true };
   }
 };
 const results = [await session('en-US'), await session('de-DE'), await catSession()];
