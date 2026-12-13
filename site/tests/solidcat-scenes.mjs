@@ -40,7 +40,7 @@ export async function appScenes({ page, call, directory, catLines, url, frameSta
     for (const [name, seconds, distance] of [
       ['coat-default', 12, 'coat'], ['coat-tabby', 12, 'coat'],
       ['coat-tuxedo', 12, 'coat'], ['coat-calico', 12, 'coat'],
-      ['pounce', 14, 230], ['walk-over', 20, 650], ['stalk-hunt', 90, null], ['roam', 48, 'path'], ['nudge', 75, 'nudge'],
+      ['pounce', 14, 230], ['walk-over', 20, 650], ['stalk-hunt', 90, null], ['roam', 48, 'path'], ['nudge', 150, 'nudge'],
     ]) {
       const lineStart = catLines.length;
       if (distance === 'coat' && !hasCoats) {
@@ -117,6 +117,18 @@ export async function appScenes({ page, call, directory, catLines, url, frameSta
           await call('engine.execute', { command: 'solid.sphere', params: {
             body_name: 'Save nudge proof', radius: 10, center: [0, 0, 10],
           } });
+          // The cat's greeting card (Pet, Feed, Not now) holds the corner until answered, and the save nudge
+          // waits behind it (on a real GPU it stayed open for the whole 200 s try). Answer it as a user would.
+          for (let i = 0; i < 20; i++) {
+            const card = await call('ui.handles', { prefix: 'cat_helper' });
+            const notNow = card.find(h => (h.handle ?? h.name ?? h.id) === 'cat_helper:not_now');
+            if (notNow) {
+              await call('ui.click', { x: notNow.x, y: notNow.y });
+              console.log(`scene ${name}: answered the greeting card with Not now`);
+              break;
+            }
+            await page.waitForTimeout(500);
+          }
         }
         const stops = [];
         const frames = resolve(directory, `solidcat-app-${name}-frames`);
@@ -133,6 +145,9 @@ export async function appScenes({ page, call, directory, catLines, url, frameSta
           }
           await page.screenshot({ path: resolve(frames, `${String(count).padStart(5, '0')}.png`), clip });
           count++;
+          // The nudge comes once the design has been unsaved a minute and the cat has walked to Save.
+          if (nudge && count % 24 === 0 && Date.now() - start > 60_000
+            && (await call('ui.handles', { prefix: 'cat_helper' })).some(h => (h.handle ?? h.name ?? h.id) === 'cat_helper:save')) break;
           await page.waitForTimeout(Math.max(0, start + count * 1000 / 12 - Date.now()));
         }
         let elapsedMs = Date.now() - start;
