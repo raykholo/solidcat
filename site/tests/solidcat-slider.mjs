@@ -45,13 +45,20 @@ try {
   }
   await call('ui.prefs', { open: 'General' });
   // The cat settings sit low on the General page: wait for the slider's handle, scrolling down if needed.
+  // ui.handles also lists widgets laid out below the visible part of the page, so keep scrolling until the
+  // handle is on screen; flip the scroll direction if a scroll moves it the wrong way.
   let at = null;
-  for (let i = 0; i < 40 && !at; i++) {
+  let delta = -120;
+  for (let i = 0; i < 60; i++) {
     const handles = await call('ui.handles', { prefix: 'cat_chonk' });
     const slider = handles.find(h => (h.name ?? h.handle) === 'cat_chonk:slider');
-    if (slider) at = { x: slider.x, y: slider.y };
-    else { await call('ui.scroll', { x: 800, y: 450, delta: -120 }); await page.waitForTimeout(250); }
+    if (slider && slider.y > 80 && slider.y < 820) { at = { x: slider.x, y: slider.y }; break; }
+    if (slider && at && (slider.y > 820 ? slider.y >= at.y : slider.y <= at.y)) delta = -delta;
+    if (slider) at = { x: slider.x, y: slider.y, offscreen: true };
+    await call('ui.scroll', { x: 800, y: 450, delta: slider && slider.y < 80 ? -delta : delta });
+    await page.waitForTimeout(250);
   }
+  if (at?.offscreen) throw new Error(`the chonk slider stayed off screen at ${JSON.stringify(at)}`);
   if (!at) {
     console.log('chonk slider: skipped, this app build has no chonk slider in Preferences > General');
     process.exit(0);
