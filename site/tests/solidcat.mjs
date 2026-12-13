@@ -357,7 +357,11 @@ async function session(locale, catOnly = false) {
       const frameState = async () => {
         const probe = page.evaluate(() => ({ sinceLastFrameMs: Math.round(performance.now() - window.__frameLog.last), frames: window.__frameLog.count,
           maxGapMs: Math.round(window.__frameLog.maxGap), recentGapsMs: window.__frameLog.recent, visibility: document.visibilityState }));
-        return Promise.race([probe.then(JSON.stringify), new Promise(done => setTimeout(() => done('the page did not answer in 10 s: its main thread is blocked'), 10_000).unref())]);
+        const page_ = await Promise.race([probe.then(JSON.stringify), new Promise(done => setTimeout(() => done('the page did not answer in 10 s: its main thread is blocked'), 10_000).unref())]);
+        // Whether the app itself still draws frames: a request that needs no input answers after one app frame.
+        const app = page.evaluate(() => { const t = performance.now(); return window.solidcraft.request('ui.inspect', {}).then(() => `the app answered ui.inspect in ${Math.round(performance.now() - t)} ms`, e => `the app refused ui.inspect: ${e}`); });
+        const appState = await Promise.race([app, new Promise(done => setTimeout(() => done('the app did not answer ui.inspect in 10 s: it has stopped drawing frames'), 10_000).unref())]);
+        return `${page_}; ${appState}`;
       };
       const boundedCall = async (method, params) => {
         try { return await limit(call(method, params), 2, `${method} ${JSON.stringify(params ?? {}).slice(0, 80)}`); } catch (error) {
@@ -480,7 +484,7 @@ const catSession = async () => {
       // reload, or at the first request), so a stall twice in a row is a warning, not a failed deploy. Every
       // failed check inside the session still fails the run, and the WebGL sessions above gate as before.
       await Promise.all([...openBrowsers].map(b => b.close().catch(() => {})));
-      console.log(`::warning title=WebGPU cat session stalled::${again.message}; the software adapter stopped drawing frames twice`);
+      console.log(`::warning title=WebGPU cat session stalled::${again.message}; it stalled twice`);
       return { locale: 'en-US', webgpu: 'stalled', reason: again.message };
     }
   }
