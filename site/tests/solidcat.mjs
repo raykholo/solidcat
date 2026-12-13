@@ -245,6 +245,8 @@ async function session(locale, catOnly = false) {
   const de = locale.startsWith('de');
   const short = de ? 'de' : 'en';
   const browser = await chromium.launch({ args: catOnly ? WEBGPU_ARGS : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+  openBrowsers.add(browser);
+  browser.on('disconnected', () => openBrowsers.delete(browser));
   const catLines = [];
   const steps = [];
   // Clicks the browser lost once and the step retried; kept in the evidence.
@@ -340,7 +342,9 @@ async function session(locale, catOnly = false) {
     });
     if (catOnly) {
       console.log(`${locale} WebGPU: app scenes`);
-      await appScenes({ page, call, directory, catLines, url });
+      // A request the app never answers names itself after 2 minutes instead of holding the session.
+      const boundedCall = (method, params) => limit(call(method, params), 2, `${method} ${JSON.stringify(params ?? {}).slice(0, 80)}`);
+      await appScenes({ page, call: boundedCall, directory, catLines, url });
       console.log(`${locale} WebGPU: interactive cat`);
       await interactiveCat({ page, call, click, directory });
       console.log(`${locale} WebGPU: done`);
@@ -435,6 +439,8 @@ async function session(locale, catOnly = false) {
   }
 }
 
+// Browsers of sessions still running; a timed-out first try is closed before the second starts.
+const openBrowsers = new Set();
 const fresh = [await freshColors('light'), await freshColors('dark')];
 // The WebGPU cat session runs on a software adapter. Now and then its page stops answering and the session
 // never ends (twice it held the job until the step timed out), so it gets 12 minutes, then one more try in a new browser.
@@ -444,6 +450,7 @@ const catSession = async () => {
   try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
     if (!/did not finish|did not become responsive/.test(error.message)) throw error;
     console.log(`${error.message}; trying it once more in a new browser`);
+    await Promise.all([...openBrowsers].map(b => b.close().catch(() => {})));
     return { ...(await limit(session('en-US', true), 18, 'the WebGPU cat session, second try')), retried: true };
   }
 };

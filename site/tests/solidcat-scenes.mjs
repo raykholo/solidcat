@@ -43,6 +43,7 @@ export async function appScenes({ page, call, directory, catLines }) {
       console.log(`scene ${name}: start`);
       // A new app instance resets the visit; do not click the cat or alter its shader.
       await page.reload();
+      console.log(`scene ${name}: reloaded`);
       await page.waitForFunction(() => typeof window.solidcraft?.request === 'function');
       // A fresh instance opens on the start page, where ui.inspect has no viewport: close it, then read
       // the viewport from the same inspect that saw it.
@@ -55,6 +56,7 @@ export async function appScenes({ page, call, directory, catLines }) {
         } catch { return false; }
       }, null, { polling: 250, timeout: 60000 });
       const viewport = await seen.jsonValue();
+      console.log(`scene ${name}: viewport ${JSON.stringify(viewport)}`);
       assert(Array.isArray(viewport) && viewport.length === 4, 'ui.inspect viewport [x,y,w,h]');
       const [x, y, width, height] = viewport;
       // Full-width bottom strip retains entry, approach, and hunt with margin.
@@ -92,6 +94,7 @@ export async function appScenes({ page, call, directory, catLines }) {
         }, { x, y });
       };
       await point(pointer);
+      console.log(`scene ${name}: pointer placed`);
       let previousPrefs;
       if (coat !== null) {
         previousPrefs = await call('ui.prefs', {});
@@ -127,6 +130,7 @@ export async function appScenes({ page, call, directory, catLines }) {
           await page.waitForTimeout(Math.max(0, start + count * 1000 / 12 - Date.now()));
         }
         let elapsedMs = Date.now() - start;
+        console.log(`scene ${name}: ${count} frames in ${elapsedMs} ms`);
         if (nudge) {
           const handles = await call('ui.handles', {});
           const named = name => handles.find(h => (h.handle ?? h.name ?? h.id) === name);
