@@ -442,7 +442,7 @@ const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_,
   setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
 const catSession = async () => {
   try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
-    if (!/did not finish/.test(error.message)) throw error;
+    if (!/did not finish|did not become responsive/.test(error.message)) throw error;
     console.log(`${error.message}; trying it once more in a new browser`);
     return { ...(await limit(session('en-US', true), 18, 'the WebGPU cat session, second try')), retried: true };
   }
