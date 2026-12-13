@@ -235,6 +235,13 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         with:
           node-version: 22
+      # The built site, for running browser checks on a real GPU.
+      - uses: actions/upload-artifact@v4
+        if: steps.release.outputs.skip != 'true'
+        with:
+          name: web-dist
+          path: dist/web
+          retention-days: 3
       # The page loads, the title says SolidCat, the cat tree is the default navigator, and the cube can be
       # chosen, the SolidCat theme is in use, nothing leaves the page, and there are no console errors (EN and DE).
       # Interactive overlay GIFs and menu checks run in EN only, in the startup bowl.
