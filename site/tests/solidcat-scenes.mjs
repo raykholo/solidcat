@@ -24,7 +24,7 @@ async function encode(args) {
   });
 }
 
-export async function appScenes({ page, call, directory, catLines, url }) {
+export async function appScenes({ page, call, directory, catLines, url, frameState = null }) {
   const evidence = {
     flags: WEBGPU_ARGS, fps: 12, scenes: [],
     // rnd(6) selects pounce OR walk-over independently of pointer distance.
@@ -97,8 +97,10 @@ export async function appScenes({ page, call, directory, catLines, url }) {
           marker.style.cssText = `position:fixed;left:${x - 3}px;top:${y - 3}px;width:6px;height:6px;border:1px solid white;border-radius:50%;background:black;pointer-events:none;z-index:2147483647`;
         }, { x, y });
       };
+      if (frameState) console.log(`scene ${name}: frames before the pointer: ${await frameState()}`);
       await point(pointer);
       console.log(`scene ${name}: pointer placed`);
+      if (frameState) console.log(`scene ${name}: frames after the pointer: ${await frameState()}`);
       let previousPrefs;
       if (coat !== null) {
         previousPrefs = await call('ui.prefs', {});

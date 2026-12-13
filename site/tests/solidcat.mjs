@@ -255,6 +255,17 @@ async function session(locale, catOnly = false) {
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1600, height: 900 }, locale });
     await context.addInitScript(() => { Math.random = () => 0.5; });
+    // Frame times, for telling a stalled request apart: a page whose requestAnimationFrame stops is blocked on
+    // its main thread (a busy loop or a blocking call), one whose frames go on but whose request never answers
+    // is stuck inside the app.
+    await context.addInitScript(() => {
+      const log = window.__frameLog = { count: 0, last: 0, maxGap: 0, recent: [] };
+      const tick = now => {
+        if (log.last) { const gap = now - log.last; log.maxGap = Math.max(log.maxGap, gap); log.recent.push(Math.round(gap)); if (log.recent.length > 30) log.recent.shift(); }
+        log.count++; log.last = now; requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     const origin = new URL(url).origin;
     const outside = [];
     await context.route('**/*', route => {
@@ -343,8 +354,18 @@ async function session(locale, catOnly = false) {
     if (catOnly) {
       console.log(`${locale} WebGPU: app scenes`);
       // A request the app never answers names itself after 2 minutes instead of holding the session.
-      const boundedCall = (method, params) => limit(call(method, params), 2, `${method} ${JSON.stringify(params ?? {}).slice(0, 80)}`);
-      await appScenes({ page, call: boundedCall, directory, catLines, url });
+      const frameState = async () => {
+        const probe = page.evaluate(() => ({ sinceLastFrameMs: Math.round(performance.now() - window.__frameLog.last), frames: window.__frameLog.count,
+          maxGapMs: Math.round(window.__frameLog.maxGap), recentGapsMs: window.__frameLog.recent, visibility: document.visibilityState }));
+        return Promise.race([probe.then(JSON.stringify), new Promise(done => setTimeout(() => done('the page did not answer in 10 s: its main thread is blocked'), 10_000).unref())]);
+      };
+      const boundedCall = async (method, params) => {
+        try { return await limit(call(method, params), 2, `${method} ${JSON.stringify(params ?? {}).slice(0, 80)}`); } catch (error) {
+          if (!/did not finish/.test(error.message)) throw error;
+          throw new Error(`${error.message}; frames: ${await frameState()}`);
+        }
+      };
+      await appScenes({ page, call: boundedCall, directory, catLines, url, frameState });
       console.log(`${locale} WebGPU: interactive cat`);
       await interactiveCat({ page, call, click, directory });
       console.log(`${locale} WebGPU: done`);
