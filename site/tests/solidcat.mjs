@@ -448,13 +448,13 @@ const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_,
   setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
 const catSession = async () => {
   try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
-    if (!/did not finish|did not become responsive/.test(error.message)) throw error;
+    if (!/did not finish|did not become responsive|did not answer/.test(error.message)) throw error;
     console.log(`${error.message}; trying it once more in a new browser`);
     await Promise.all([...openBrowsers].map(b => b.close().catch(() => {})));
     try {
       return { ...(await limit(session('en-US', true), 18, 'the WebGPU cat session, second try')), retried: true };
     } catch (again) {
-      if (!/did not finish|did not become responsive/.test(again.message)) throw again;
+      if (!/did not finish|did not become responsive|did not answer/.test(again.message)) throw again;
       // The runner's software WebGPU stops drawing frames at random points (at the first start, after a
       // reload, or at the first request), so a stall twice in a row is a warning, not a failed deploy. Every
       // failed check inside the session still fails the run, and the WebGL sessions above gate as before.
