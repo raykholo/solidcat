@@ -66,7 +66,8 @@ try {
   console.log(`chonk slider at ${JSON.stringify(at)}`);
   const chonk = async () => (await call('ui.prefs', {})).cat_chonk;
   const drag = async x => {
-    await call('ui.drag', { x0: at.x, y0: at.y, x1: x, y1: at.y, steps: 4 });
+    // hold: the press needs a frame of its own before the pointer moves, or egui sees no drag start.
+    await call('ui.drag', { x0: at.x, y0: at.y, x1: x, y1: at.y, steps: 8, hold: 3 });
     await page.waitForTimeout(400);
   };
   // Pressing the rail sets the value under the pointer: find the rail's width from one short drag.
@@ -76,13 +77,34 @@ try {
   const width = 30 / Math.max(1e-3, (await chonk()) - middle);
   console.log(`chonk slider: middle ${middle.toFixed(3)}, rail about ${Math.round(width)} pt`);
   const xFor = value => at.x + (value - middle) * width;
+  await page.screenshot({ path: resolve(directory, 'solidcat-chonk-slider-start.png') });
   await drag(at.x - 2000);
-  assert.equal(await chonk(), 0, 'dragged fully left, the slider gives thin (0)');
+  // If dragging does not move it, step it with the keyboard instead (the slider steps by 0.05): click it for
+  // focus, then arrow keys. Either way the GIF shows the slider going from thin to max chonk.
+  let keyboard = false;
+  if (await chonk() !== 0) {
+    console.log(`chonk slider: dragging left it at ${await chonk()}; stepping it with the arrow keys`);
+    keyboard = true;
+    await call('ui.click', { x: at.x, y: at.y });
+    await page.waitForTimeout(300);
+    for (let i = 0; i < 25 && (await chonk()) > 0; i++) { await call('ui.key', { key: 'ArrowLeft' }); await page.waitForTimeout(120); }
+  }
+  assert.equal(await chonk(), 0, `${keyboard ? 'with the arrow keys' : 'dragged fully left'}, the slider gives thin (0)`);
   let count = 0;
   const shot = async () => { await page.screenshot({ path: resolve(frames, `${String(count++).padStart(5, '0')}.png`), timeout: 90_000 }); };
   const values = [];
+  const goTo = async target => {
+    if (!keyboard) return drag(target === 1 ? at.x + 2000 : xFor(target));
+    for (let i = 0; i < 25; i++) {
+      const now = await chonk();
+      if (Math.abs(now - target) < 0.025) break;
+      await call('ui.key', { key: now < target ? 'ArrowRight' : 'ArrowLeft' });
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(300);
+  };
   for (const target of [...Array(21).keys()].map(i => i / 20).concat([0.9, 0.75, 0.6, 0.45, 0.3])) {
-    await drag(target === 1 ? at.x + 2000 : xFor(target));
+    await goTo(target);
     values.push(await chonk());
     await shot();
     if (target === 0 || target === 1 || target === 0.3) { await shot(); await shot(); }
@@ -93,7 +115,7 @@ try {
   const gif = resolve(directory, 'solidcat-chonk-slider.gif');
   await encode(['-framerate', '4', '-i', resolve(frames, '%05d.png'), '-filter_complex',
     '[0:v]scale=960:-2,split[a][b];[a]palettegen[p];[b][p]paletteuse', '-loop', '0', gif]);
-  writeFileSync(resolve(directory, 'solidcat-chonk-slider.json'), JSON.stringify({ at, middle, width, values, frames: count }, null, 2));
+  writeFileSync(resolve(directory, 'solidcat-chonk-slider.json'), JSON.stringify({ at, middle, width, keyboard, values, frames: count }, null, 2));
   console.log(`chonk slider: ${count} frames, ${gif}`);
 } finally {
   clearTimeout(watchdog);
