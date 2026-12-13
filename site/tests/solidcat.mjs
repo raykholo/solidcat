@@ -278,6 +278,9 @@ async function session(locale, catOnly = false) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    // The last console lines of any kind, for a stalled request: a panic in the app stops its frames.
+    const recentConsole = [];
+    page.on('console', message => { recentConsole.push(`${message.type()}: ${message.text().slice(0, 300)}`); if (recentConsole.length > 12) recentConsole.shift(); });
     if (catOnly) page.on('console', message => {
       if (/cat:|overlay /i.test(message.text())) catLines.push(message.text());
     });
@@ -361,7 +364,7 @@ async function session(locale, catOnly = false) {
         // Whether the app itself still draws frames: a request that needs no input answers after one app frame.
         const app = page.evaluate(() => { const t = performance.now(); return window.solidcraft.request('ui.inspect', {}).then(() => `the app answered ui.inspect in ${Math.round(performance.now() - t)} ms`, e => `the app refused ui.inspect: ${e}`); });
         const appState = await Promise.race([app, new Promise(done => setTimeout(() => done('the app did not answer ui.inspect in 10 s: it has stopped drawing frames'), 10_000).unref())]);
-        return `${page_}; ${appState}`;
+        return `${page_}; ${appState}; page errors: ${JSON.stringify(errors.slice(-5))}; last console: ${JSON.stringify(recentConsole)}`;
       };
       const boundedCall = async (method, params) => {
         try { return await limit(call(method, params), 2, `${method} ${JSON.stringify(params ?? {}).slice(0, 80)}`); } catch (error) {
