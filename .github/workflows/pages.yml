@@ -250,6 +250,16 @@ jobs:
           server=$!
           npm run solidcat -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
+      - name: The chonk slider goes from thin to max chonk (skipped on a build without it)
+        # Runs even when the cat check before it failed, so the slider GIF is still made.
+        if: ${{ !cancelled() && steps.release.outputs.skip != 'true' }}
+        timeout-minutes: 20
+        working-directory: site-repo/site/tests
+        run: |
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run slider -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence/slider"
+          kill "$server"
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
         with:

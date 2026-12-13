@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "solidcat": "node solidcat.mjs"
+    "solidcat": "node solidcat.mjs",
+    "slider": "node solidcat-slider.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
