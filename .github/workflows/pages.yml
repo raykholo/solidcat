@@ -49,7 +49,7 @@ env:
   # fixed in 0.49.0). The newest release not listed here is built instead. Empty: build the newest.
   # 0.62.0: SolidCat's branch does not apply to it yet (a conflict in documents.rs); held until it is ported.
   # 0.63.0: the same, the theme commit conflicts; held until it is ported.
-  HELD_RELEASES: "v0.62.0 v0.63.0"
+  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
