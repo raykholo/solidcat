@@ -257,6 +257,17 @@ jobs:
           server=$!
           npm run solidcat -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
+      # Every feature announced in #solidcat-updates is in this build (site/tests/checklist.mjs). Nothing
+      # deploys without it: a build once lost the coats and chonk that had been announced.
+      - name: Every announced SolidCat feature is in the build
+        if: steps.release.outputs.skip != 'true'
+        timeout-minutes: 30
+        working-directory: site-repo/site/tests
+        run: |
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run checklist -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence/checklist"
+          kill "$server"
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
         with:
@@ -281,3 +292,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The same checklist on the live site once it has deployed.
+  live-checklist:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every announced SolidCat feature is live
+        working-directory: site/tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          sleep 60
+          npm run checklist -- https://raykholo.github.io/solidcat/ "$RUNNER_TEMP/live-checklist"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-checklist
+          path: ${{ runner.temp }}/live-checklist
+          if-no-files-found: ignore
