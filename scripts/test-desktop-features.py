@@ -28,6 +28,14 @@ class DesktopFeaturesTest(unittest.TestCase):
         result, _ = helper.patch_script((helper.COMMAND + '--target x\n') * 2, ['render'])
         self.assertEqual(result.count('--no-default-features'), 2)
 
+    def test_windows_progress_label_is_not_a_call(self):
+        label = 'Invoke-Native "cargo build the app ($Target)" { '
+        result, _ = helper.patch_script(label + helper.COMMAND + '--target $Target }', ['render'])
+        self.assertTrue(result.startswith(label))
+        self.assertEqual(result.count('--no-default-features'), 1)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            helper.patch_script(label + 'cargo build -p other }', ['render'])
+
     def test_changed_shape_is_rejected(self):
         for source in (
             '', 'cargo build -p solidcraft --release',

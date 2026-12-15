@@ -21,7 +21,9 @@ def patch_script(source, defaults):
         feature for feature in defaults if feature != 'usage-stats'
     ]))
     features = ','.join('solidcraft/' + feature for feature in features)
-    calls = list(re.finditer(r'\bcargo\s+build\b', source))
+    # The Windows script also prints the command's name as a progress label: that is not a call.
+    calls = [call for call in re.finditer(r'\bcargo\s+build\b', source)
+             if not source.endswith('Invoke-Native "', 0, call.start())]
     if not calls or any(not source.startswith(COMMAND, call.start()) for call in calls):
         raise ValueError(ERROR)
     # Existing feature flags could re-enable statistics, including on continued lines.
