@@ -199,6 +199,11 @@ export async function appScenes({ page, call, directory, catLines, url, frameSta
           '-loop', '0', resolve(directory, `solidcat-app-vs-readme-${name}.gif`)]);
         assert(logs.some(l => /cat: running/.test(l)), `${name}: cat never running; see WebGPU console log`);
         assert(logs.some(l => /overlay .*: loaded/.test(l)), `${name}: overlay never loaded`);
+        // The runner's software WebGPU adapter can lose the overlay's device at startup; the app then turns the
+        // cat off for the session. That is the adapter, not the cat: the session's caller treats it like a stall.
+        if (logs.some(l => /cat overlay disabled for this session/.test(l))) {
+          throw new Error(`${name}: the software adapter lost the cat overlay's device`);
+        }
         assert(logs.some(l => /overlay .*: drawing [1-9]\d* sprite/.test(l)), `${name}: no sprites drawn`);
       } finally {
         if (coat !== null && previousPrefs) {
