@@ -199,6 +199,14 @@ export async function appScenes({ page, call, directory, catLines, url, frameSta
           '-loop', '0', resolve(directory, `solidcat-app-vs-readme-${name}.gif`)]);
         assert(logs.some(l => /cat: running/.test(l)), `${name}: cat never running; see WebGPU console log`);
         assert(logs.some(l => /overlay .*: loaded/.test(l)), `${name}: overlay never loaded`);
+        // The runner's software WebGPU adapter loses the overlay's device at startup (issue #15); the app then turns
+        // the cat off for the session. Only that case, before any sprite was drawn, goes to the session's caller as a
+        // named error; any other overlay failure fails below.
+        const lost = logs.findIndex(l => /cat overlay disabled for this session: device lost/.test(l));
+        const drawn = logs.findIndex(l => /overlay .*: drawing [1-9]\d* sprite/.test(l));
+        if (lost >= 0 && (drawn < 0 || drawn > lost)) {
+          throw new Error(`${name}: the software adapter lost the cat overlay's device at startup`);
+        }
         assert(logs.some(l => /overlay .*: drawing [1-9]\d* sprite/.test(l)), `${name}: no sprites drawn`);
       } finally {
         if (coat !== null && previousPrefs) {
