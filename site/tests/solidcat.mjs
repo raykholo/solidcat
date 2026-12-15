@@ -324,7 +324,7 @@ async function session(locale, catOnly = false) {
     };
     // Our screenshots never show the Donate and Discord pills; view changes glide, so tests wait for them.
     await call('ui.prefs', { show_donate_button: false, show_discord_button: false });
-    const shown = async handle => (await call('ui.at', { handle })) != null;
+    const shown = handle => live(page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle));
     const at = async handle => { const p = await call('ui.at', { handle }); return Array.isArray(p) ? p : JSON.parse(p); };
     const click = async (handle, button) => {
       const [x, y] = await at(handle);
