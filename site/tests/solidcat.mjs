@@ -474,21 +474,28 @@ const fresh = [await freshColors('light'), await freshColors('dark')];
 // never ends, so it gets 18 minutes, then one more try in a new browser, then a warning.
 const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_, reject) =>
   setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
+// Waived on the software adapter only: a stall, or the overlay's device lost at startup (issue #15; remove that
+// part of the waiver when it is fixed).
+const SOFTWARE = WEBGPU_ARGS.includes('--use-webgpu-adapter=swiftshader');
+const waivable = error => /did not finish|did not become responsive|did not answer/.test(error.message)
+  || (SOFTWARE && /lost the cat overlay's device at startup/.test(error.message));
 const catSession = async () => {
   try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
-    if (!/did not finish|did not become responsive|did not answer|lost the cat overlay's device/.test(error.message)) throw error;
+    if (!waivable(error)) throw error;
     console.log(`${error.message}; trying it once more in a new browser`);
     await Promise.all([...openBrowsers].map(b => b.close().catch(() => {})));
     try {
       return { ...(await limit(session('en-US', true), 18, 'the WebGPU cat session, second try')), retried: true };
     } catch (again) {
-      if (!/did not finish|did not become responsive|did not answer|lost the cat overlay's device/.test(again.message)) throw again;
+      if (!waivable(again)) throw again;
       // The runner's software WebGPU stops drawing frames at random points (at the first start, after a
       // reload, or at the first request), or loses the cat overlay's device, so either twice in a row is a
       // warning, not a failed deploy (the real-GPU feature gate still runs before each deploy). Every
       // failed check inside the session still fails the run, and the WebGL sessions above gate as before.
       await Promise.all([...openBrowsers].map(b => b.close().catch(() => {})));
-      console.log(`::warning title=WebGPU cat session stalled::${again.message}; it happened twice`);
+      const issue = /lost the cat overlay's device/.test(again.message)
+        ? ' (runner problem, waived until https://github.com/raykholo/solidcat/issues/15 is fixed)' : '';
+      console.log(`::warning title=WebGPU cat session stalled::${again.message}; it happened twice${issue}`);
       return { locale: 'en-US', webgpu: 'stalled', reason: again.message };
     }
   }
