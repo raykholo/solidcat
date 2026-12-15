@@ -1,21 +1,52 @@
 #!/usr/bin/env python3
-"""Add SolidCat's feature selection to the applied upstream packaging script."""
+"""Select SolidCat desktop features in the applied upstream packaging script."""
+import re
 import sys
 import tomllib
 from pathlib import Path
 
-with Path('apps/solidcraft/Cargo.toml').open('rb') as manifest:
-    defaults = tomllib.load(manifest)['features']['default']
-features = ['solidcat'] + [feature for feature in defaults if feature != 'usage-stats']
-# Qualify the features: packaging selects the CLI and sometimes Quick Look too.
-features = ','.join('solidcraft/' + feature for feature in features)
-if any(char not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-/,' for char in features):
-    sys.exit('Unexpected character in desktop feature names')
-script = Path(sys.argv[1])
-source = script.read_text()
-command = 'cargo build --release --locked -p solidcraft '
-if command not in source or source.count('cargo build --') != source.count(command):
-    sys.exit('Packaging cargo build calls changed; review feature selection before releasing')
-replacement = f'cargo build --release --locked --no-default-features --features "{features}" -p solidcraft '
-script.write_text(source.replace(command, replacement))
-print(f'Desktop features: {features}')
+
+COMMAND = 'cargo build --release --locked -p solidcraft '
+ERROR = 'Packaging cargo build calls changed; review feature selection before releasing'
+
+
+def patch_script(source, defaults):
+    """Reject unfamiliar build calls before changing any script text."""
+    if not isinstance(defaults, list) or not all(
+        isinstance(feature, str) and re.fullmatch(r'[A-Za-z0-9_-]+', feature)
+        for feature in defaults
+    ):
+        raise ValueError('Unexpected desktop default features')
+    features = list(dict.fromkeys(['solidcat'] + [
+        feature for feature in defaults if feature != 'usage-stats'
+    ]))
+    features = ','.join('solidcraft/' + feature for feature in features)
+    calls = list(re.finditer(r'\bcargo\s+build\b', source))
+    if not calls or any(not source.startswith(COMMAND, call.start()) for call in calls):
+        raise ValueError(ERROR)
+    # Existing feature flags could re-enable statistics, including on continued lines.
+    if re.search(r'--(?:all-features|no-default-features|features)\b', source):
+        raise ValueError(ERROR)
+    replacement = (
+        'cargo build --release --locked --no-default-features '
+        f'--features "{features}" -p solidcraft '
+    )
+    return source.replace(COMMAND, replacement), features
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit('Usage: desktop-features.py <packaging-script>')
+    try:
+        with Path('apps/solidcraft/Cargo.toml').open('rb') as manifest:
+            defaults = tomllib.load(manifest)['features']['default']
+        script = Path(sys.argv[1])
+        source, features = patch_script(script.read_text(), defaults)
+        script.write_text(source)
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f'Desktop feature selection failed: {error}')
+    print(f'Desktop features: {features}')
+
+
+if __name__ == '__main__':
+    main()
