@@ -8,3 +8,5 @@ README.md	tool, or hovering the model or a	Outer list already has a serial comma
 README.md	card, choose the animated or still	Introductory phrase followed by a two-item overlay choice.
 README.md	overlay, and the day or night	Two configuration choices; day/night is a two-item pair.
 site/tests/solidcat.mjs	directory, 'Pass the app URL and an	Code argument separator followed by a request for two inputs.
+site/tests/checklist.mjs	solidcat-updates, checked on a built or live	Participle phrase, then a two-item choice.
+site/tests/checklist.mjs	over, crouch and pounce	"Crouch and pounce" is one behaviour inside a longer list.
