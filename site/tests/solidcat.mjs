@@ -425,8 +425,17 @@ async function session(locale, catOnly = false) {
     await documentStep('a search with no match can be cleared', async () => {
       await call('ui.home', { open: false });
       assert(await waitFor('browser:magnifier'), 'Browser magnifier shown');
-      if (!await shown('browser:search')) await click('browser:magnifier');
-      assert(await waitFor('browser:search'), 'Browser search field shown');
+      // One retry, as for the tree click below. The magnifier closes an open field, so it is clicked again only
+      // while the field is still absent.
+      for (let attempt = 1; attempt <= 2 && !(await shown('browser:search')); attempt++) {
+        if (attempt === 2) retries.push('search magnifier');
+        await click('browser:magnifier');
+        if (await waitFor('browser:search')) break;
+      }
+      if (!(await shown('browser:search'))) {
+        await page.screenshot({ path: resolve(directory, `solidcat-${short}-search.png`) });
+        assert.fail('Browser search field shown');
+      }
       await click('browser:search');
       try {
         await call('ui.text', { text: 'zzzzsolidcatnomatch987654321' });
