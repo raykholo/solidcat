@@ -3,11 +3,14 @@
 // When a new feature is announced, add its check here in the same change as the post.
 //
 //   node checklist.mjs <url> <evidence directory>
-//   GPU=1 node checklist.mjs ...   uses the machine's Chrome and its graphics card instead of SwiftShader
+//   GPU=1 node checklist.mjs ...   uses the machine's Chrome and its graphics card
+//
+// Without GPU=1 the app runs on software WebGL, as the theme sessions in solidcat.mjs do. Software WebGPU
+// stops drawing frames at random on the hosted runner (issue #15), and a stopped app never answers. The cat
+// itself is drawn only with WebGPU, so the GPU=1 run before each deploy is the one that shows the coats.
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { WEBGPU_ARGS } from './solidcat-scenes.mjs';
 
 const [url, directory] = process.argv.slice(2);
 if (!url || !directory) throw new Error('usage: node checklist.mjs <url> <evidence directory>');
@@ -20,14 +23,19 @@ const COATS = ['default', 'tabby', 'calico', 'tuxedo', 'persian', 'scottish-fold
 const DROPPED_COATS = ['lion', 'tiger']; // posts 9-10, dropped since: they must stay gone
 const CHONK = [0, 0.3, 1]; // posts 11-12
 
+const SOFTWARE_ARGS = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'];
+const REPLY_LIMIT = 60_000; // an app that has stopped drawing frames never answers
+
 const results = [];
 const check = (ok, what, note = '') => {
   results.push({ ok: !!ok, what, note });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${what}${note ? ` : ${note}` : ''}`);
 };
 
+class Stalled extends Error {}
+
 const gpu = process.env.GPU === '1';
-const browser = await chromium.launch(gpu ? { channel: 'chrome', args: ['--enable-unsafe-webgpu'] } : { args: WEBGPU_ARGS });
+const browser = await chromium.launch(gpu ? { channel: 'chrome', args: ['--enable-unsafe-webgpu'] } : { args: SOFTWARE_ARGS });
 try {
   for (const scheme of ['light', 'dark']) { // post 5: the themes follow the system's light or dark setting
     const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, colorScheme: scheme, serviceWorkers: 'block' });
@@ -43,11 +51,20 @@ try {
     check(up, `${scheme}: the app answers its control requests`);
     if (!up) { await context.close(); continue; }
     const call = async (method, params = {}) => {
-      const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]);
+      let timer;
+      const reply = await Promise.race([
+        page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Stalled(`${method}: no answer in ${REPLY_LIMIT / 1000} s`)), REPLY_LIMIT);
+        }),
+      ]).finally(() => clearTimeout(timer));
       if (reply.error) throw new Error(`${method}: ${reply.error}`);
       return typeof reply.ok === 'string' ? (() => { try { return JSON.parse(reply.ok); } catch { return reply.ok; } })() : reply.ok;
     };
-    const tryCall = (method, params) => call(method, params).catch(e => ({ error: String(e) }));
+    const tryCall = (method, params) => call(method, params).catch(e => {
+      if (e instanceof Stalled) throw e;
+      return { error: String(e) };
+    });
     await page.waitForTimeout(20_000);
     await call('ui.prefs', { show_donate_button: false, show_discord_button: false });
     const name = h => h.handle ?? h.name ?? h.id ?? '';
@@ -109,6 +126,8 @@ try {
     check(sliders.length === 1, 'Preferences General has one chonk slider', `${sliders.length} found`);
     await context.close();
   }
+} catch (error) {
+  check(false, 'the checklist ran to its end', String(error));
 } finally {
   await browser.close();
 }
