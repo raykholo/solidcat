@@ -423,6 +423,8 @@ async function session(locale, catOnly = false) {
     });
     await documentStep('a search with no match can be cleared', async () => {
       await call('ui.home', { open: false });
+      assert(await waitFor('browser:magnifier'), 'Browser magnifier shown');
+      if (!await shown('browser:search')) await click('browser:magnifier');
       assert(await waitFor('browser:search'), 'Browser search field shown');
       await click('browser:search');
       try {
