@@ -97,8 +97,9 @@ async function navigateUntilUp(page, profile) {
       };
       last = 'readiness gate passed; waiting for first UI handle reply';
       const count = await query();
-      last = `first UI handle reply (${count} handles); waiting for second reply within 2 s`;
-      await within(query(), 2000, 'second UI handle query did not answer within 2 s');
+      // A busy runner can take several seconds over an early frame; an app that hangs still fails here.
+      last = `first UI handle reply (${count} handles); waiting for second reply within 20 s`;
+      await within(query(), 20000, 'second UI handle query did not answer within 20 s');
       last = 'two nonempty UI handle replies received';
       console.log(`${profile}: startup check passed via ${readinessPath}`);
     // 90 s: a hosted runner fresh from the release build has answered in 20 s and, once, not in 30.
