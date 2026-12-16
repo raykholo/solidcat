@@ -183,7 +183,7 @@ jobs:
   macos:
     name: macOS arm64
     needs: prepare
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       SOLIDCRAFT_BUILD_DATE: ${{ needs.prepare.outputs.date }}
     steps:
