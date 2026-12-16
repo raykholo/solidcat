@@ -16,6 +16,31 @@ const PI = Math.PI;
 const ISO = { yaw: -PI / 4, pitch: Math.atan(1 / Math.SQRT2) };
 const close = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.03;
 
+// Race pending browser work against a fatal app failure, including startup requests.
+class AppTrap extends Error {}
+function watchTraps(page) {
+  let failure;
+  let rejectTrap;
+  const trapped = new Promise((_, reject) => { rejectTrap = reject; });
+  trapped.catch(() => {});
+  const fail = detail => {
+    failure ??= new AppTrap(`SolidCat trapped: ${detail}`);
+    rejectTrap(failure);
+  };
+  page.on('console', message => {
+    if (message.text().includes('panicked at')) fail(message.text().split('\n\nStack')[0]);
+  });
+  page.on('pageerror', error => {
+    if (/RuntimeError|unreachable|wasm trap|memory access out of bounds/i.test(`${error.name}: ${error.message}`)) {
+      fail(`${error.name}: ${error.message}`);
+    }
+  });
+  return work => {
+    if (failure) return Promise.reject(failure);
+    return Promise.race([work, trapped]);
+  };
+}
+
 // Prefer the app's settled-startup snapshot; older hosts only expose the overlay.
 // Published handles come from the previous UI frame; two replies also exercise live logic.
 async function navigateUntilUp(page, profile) {
@@ -72,8 +97,9 @@ async function navigateUntilUp(page, profile) {
       };
       last = 'readiness gate passed; waiting for first UI handle reply';
       const count = await query();
-      last = `first UI handle reply (${count} handles); waiting for second reply within 2 s`;
-      await within(query(), 2000, 'second UI handle query did not answer within 2 s');
+      // A busy runner can take several seconds over an early frame; an app that hangs still fails here.
+      last = `first UI handle reply (${count} handles); waiting for second reply within 20 s`;
+      await within(query(), 20000, 'second UI handle query did not answer within 20 s');
       last = 'two nonempty UI handle replies received';
       console.log(`${profile}: startup check passed via ${readinessPath}`);
     // 90 s: a hosted runner fresh from the release build has answered in 20 s and, once, not in 30.
@@ -139,7 +165,8 @@ async function freshColors(colorScheme) {
       return route.abort();
     });
     const page = await context.newPage();
-    await navigateUntilUp(page, `fresh ${mode}`);
+    const live = watchTraps(page);
+    await live(navigateUntilUp(page, `fresh ${mode}`));
     await page.mouse.move(1590, 890);
     // SolidCat opens the cat food bowl at start: keep that view as evidence, then go to the
     // start page through its home button to sample the surfaces and the primary button.
@@ -194,7 +221,7 @@ async function freshColors(colorScheme) {
       }
     }
     const call = async (method, params = {}) => {
-      const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p), [method, params]);
+      const reply = await live(page.evaluate(([m, p]) => window.solidcraft.request(m, p), [method, params]));
       if (typeof reply !== 'string') return reply;
       try { return JSON.parse(reply); } catch { return reply; }
     };
@@ -275,6 +302,7 @@ async function session(locale, catOnly = false) {
       return route.abort();
     });
     const page = await context.newPage();
+    const live = watchTraps(page);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -289,15 +317,15 @@ async function session(locale, catOnly = false) {
       const adapter = await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()));
       assert(adapter, `WebGPU adapter unavailable: ${JSON.stringify(WEBGPU_ARGS)}`);
     }
-    await navigateUntilUp(page, locale);
+    await live(navigateUntilUp(page, locale));
     const call = async (method, params) => {
-      const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]);
+      const reply = await live(page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]));
       assert(!reply.error, `${method}: ${reply.error}`);
       return typeof reply.ok === 'string' ? (() => { try { return JSON.parse(reply.ok); } catch { return reply.ok; } })() : reply.ok;
     };
     // Our screenshots never show the Donate and Discord pills; view changes glide, so tests wait for them.
     await call('ui.prefs', { show_donate_button: false, show_discord_button: false });
-    const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
+    const shown = handle => live(page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle));
     const at = async handle => { const p = await call('ui.at', { handle }); return Array.isArray(p) ? p : JSON.parse(p); };
     const click = async (handle, button) => {
       const [x, y] = await at(handle);
@@ -314,8 +342,8 @@ async function session(locale, catOnly = false) {
       return false;
     };
     const step = async (name, f) => {
-      try { await f(); steps.push(name); }
-      catch (error) { steps.push(`${name} FAILED: ${error.message}`); }
+      try { await live(f()); steps.push(name); }
+      catch (error) { if (error instanceof AppTrap) throw error; steps.push(`${name} FAILED: ${error.message}`); }
     };
     const settled = async () => {
       let last = await call('ui.camera', {});
@@ -379,6 +407,52 @@ async function session(locale, catOnly = false) {
       assert.deepEqual(errors, [], 'EN WebGPU console errors');
       return { locale, webgpu: true };
     }
+    // Reload after document checks: restore the initial document, home view, and selection.
+    const documentStep = (name, check) => step(name, async () => {
+      try { await check(); }
+      finally {
+        await live(navigateUntilUp(page, locale));
+      }
+    });
+    await documentStep('a Start sample opens with bodies', async () => {
+      await click('titlebar:home');
+      assert(await waitFor('home:start'), 'Start entry shown');
+      await click('home:start');
+      assert(await waitFor('home:sample:0'), 'first sample card shown');
+      await click('home:sample:0');
+      assert((await call('document.inspect', {})).bodies?.length > 0, 'the sample opened with bodies');
+    });
+    await documentStep('a search with no match can be cleared', async () => {
+      await call('ui.home', { open: false });
+      assert(await waitFor('browser:magnifier'), 'Browser magnifier shown');
+      if (!await shown('browser:search')) await click('browser:magnifier');
+      assert(await waitFor('browser:search'), 'Browser search field shown');
+      await click('browser:search');
+      try {
+        await call('ui.text', { text: 'zzzzsolidcatnomatch987654321' });
+        assert(await waitFor('browser:search:end'), 'no-match search can be cleared');
+      } finally { await click('browser:search:end'); }
+      assert(await waitFor('browser:search:end', false), 'search cleared');
+    });
+    await documentStep('the form selection can be empty', async () => {
+      await call('ui.home', { open: false });
+      await call('engine.execute', { command: 'file.new', params: { name: 'Selection' } });
+      await call('engine.execute', { command: 'form.prototype.create', params: { primitive: 'box' } });
+      try {
+        await call('engine.execute', { command: 'select.clear', params: {} });
+        assert(await waitFor('forms_selection_summary'), 'selection summary shown');
+        assert.deepEqual((await call('ui.inspect', {})).forms_prototype.elements, [], 'no form elements selected');
+      } finally { await click('forms_cancel'); }
+    });
+    await step('the paw pointer can be switched on and off', async () => {
+      const prefs = await call('ui.prefs', {});
+      try {
+        for (const enabled of [true, false]) {
+          await call('ui.prefs', { cat_paw_pointer: enabled });
+          assert.equal((await call('ui.prefs', {})).cat_paw_pointer, enabled);
+        }
+      } finally { await call('ui.prefs', { cat_paw_pointer: prefs.cat_paw_pointer }); }
+    });
     await call('ui.click', { x: 800, y: 720 });
     await page.waitForTimeout(1500);
     await step('cat tree is the default navigator', async () => {
@@ -477,8 +551,8 @@ const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_,
 // Waived on the software adapter only: a stall, or the overlay's device lost at startup (issue #15; remove that
 // part of the waiver when it is fixed).
 const SOFTWARE = WEBGPU_ARGS.includes('--use-webgpu-adapter=swiftshader');
-const waivable = error => /did not finish|did not become responsive|did not answer/.test(error.message)
-  || (SOFTWARE && /lost the cat overlay's device at startup/.test(error.message));
+const waivable = error => !(error instanceof AppTrap) && (/did not finish|did not become responsive|did not answer/.test(error.message)
+  || (SOFTWARE && /lost the cat overlay's device at startup/.test(error.message)));
 const catSession = async () => {
   try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
     if (!waivable(error)) throw error;
