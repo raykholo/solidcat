@@ -188,22 +188,26 @@ jobs:
           CARGO_BUILD_JOBS: "2"
         run: |
           cat > "$RUNNER_TEMP/solidcat-tests.sh" <<'TESTS'
-          set -euxo pipefail
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features cat --lib cat
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib edition
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib window_title
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib theme
-          cargo test --profile ci --locked -p solidcraft-look
-          cargo test --profile ci --locked -p xtask i18n
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib cat_helper
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib cat_signals
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib browser_search
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib toolbar
+          set -uo pipefail
+          # Every group runs, so one failure does not hide the next; the step fails at the end.
+          failed=0
+          run() { echo "+ $*"; "$@" || { failed=1; echo "::error::failed: $*"; }; }
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features cat --lib cat
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib cat_helper
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib edition
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib window_title
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib theme
+          run cargo test --profile ci --locked -p solidcraft-look
+          run cargo test --profile ci --locked -p xtask i18n
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib cat_signals
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib browser_search
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib toolbar
           # This pen test fails on plain SolidCraft v0.61.0 too: it drops the font atlas upload it never
           # renders, and egui panics on an unapplied TexturesDelta. It is SolidCraft's, not SolidCat's.
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib prefs -- --skip prefs::pen::tests::tap_discovery_keeps_waiting_then_offers_descriptor_choices
-          cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib i18n
-          cargo check --profile ci --locked -p solidcraft --features solidcat
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib prefs -- --skip prefs::pen::tests::tap_discovery_keeps_waiting_then_offers_descriptor_choices
+          run cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib i18n
+          run cargo check --profile ci --locked -p solidcraft --features solidcat
+          exit $failed
           TESTS
           # The same cap as the web build below: the tests swap instead of starving the runner's own agent.
           sudo -E env PATH="$PATH" HOME="$HOME" \
