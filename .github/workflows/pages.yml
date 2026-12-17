@@ -53,7 +53,7 @@ env:
   # 0.65.0: the same; held until it is ported (#12).
   # 0.66.0: the same; held until it is ported (#16).
   # 0.67.0: the same; held until it is ported (#16).
-  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0 v0.66.0 v0.67.0"
+  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0 v0.66.0 v0.67.0 v0.67.1"
   TRUNK_VERSION: v0.21.14
 
 jobs:
