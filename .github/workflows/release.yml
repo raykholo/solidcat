@@ -4,16 +4,17 @@ name: Release
 #   Linux x86_64    AppImage
 #   Windows x64     .msi and a portable .zip
 #   macOS arm64     .dmg (not signed or notarised)
-# Each job takes the newest public SolidCraft release (or the one dispatched), cherry-picks the cat branch of
-# raykholo/solidcraft onto it (site/apply.sh) and runs upstream's own packaging scripts. A tag push attaches
-# everything to a GitHub release of the same name here; a manual run only keeps the files as workflow artifacts.
+# Each job takes the SolidCraft release the live site runs (or the one dispatched): the newest one can be a release
+# the cat has not been ported to yet. It cherry-picks the cat branch of raykholo/solidcraft onto it (site/apply.sh)
+# and runs upstream's own packaging scripts. A tag push attaches everything to a draft GitHub release of the same
+# name here, to publish once each file has been started by hand; a manual run only keeps the workflow artifacts.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       solidcraft:
-        description: "SolidCraft release tag to build on (empty: the newest)"
+        description: "SolidCraft release tag to build on (empty: the one the live site runs)"
         type: string
         default: ""
       branch:
@@ -43,12 +44,11 @@ jobs:
     steps:
       - id: release
         env:
-          GH_TOKEN: ${{ github.token }}
           REQUESTED: ${{ inputs.solidcraft }}
         run: |
           tag=$REQUESTED
-          [ -n "$tag" ] || tag=$(gh release list -R tangency-labs/solidcraft --exclude-drafts --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName')
-          [ -n "$tag" ] || { echo "::error::no SolidCraft release found"; exit 1; }
+          [ -n "$tag" ] || tag=$(curl -fsSL --retry 3 https://raykholo.github.io/solidcat/solidcat-release.txt | tr -d '[:space:]')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no SolidCraft release found on the live site (got '$tag')"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "### SolidCat on SolidCraft $tag" >> "$GITHUB_STEP_SUMMARY"
@@ -272,14 +272,30 @@ jobs:
           pattern: release-*
           path: artifacts
           merge-multiple: true
+      # The packaging scripts name the files after SolidCraft and its version: solidcraft-0.61.0-linux-x86_64.AppImage.
+      - name: Name the files after SolidCat and this release
+        working-directory: artifacts
+        run: |
+          for file in *; do
+            named="solidcat-${TAG#v}-${file#"solidcraft-${BASE#v}-"}"
+            [ "$named" != "solidcat-${TAG#v}-$file" ] || { echo "::error::unexpected file name $file"; exit 1; }
+            mv -- "$file" "$named"
+          done
+          ls -l
       - name: Checksums
-        run: (cd artifacts && sha256sum -- * | tee SHA256SUMS.txt)
+        run: (cd artifacts && sha256sum -- * | tee ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
       - name: Create or update the release
         working-directory: artifacts
         run: |
-          notes="SolidCat, SolidCraft with a cat, built on SolidCraft $BASE. The macOS build is not signed: open it with a right-click and Open."
+          cat > ../notes.md <<NOTES
+          SolidCat is SolidCraft with a cat, built on SolidCraft $BASE. It also runs in your browser: https://raykholo.github.io/solidcat/
+
+          - **Windows (x64):** the \`.msi\` installs it; the \`-portable.zip\` runs from any folder. It is not signed, so Windows may say it protected your PC: choose More info, then Run anyway.
+          - **macOS (Apple silicon only):** the \`.dmg\`. It is not notarized, so macOS blocks the first start: open System Settings, Privacy & Security, and choose Open Anyway.
+          - **Linux (x86_64):** the \`.AppImage\`. Make it executable, then run it.
+          NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" --clobber -- *
           else
-            gh release create "$TAG" --title "SolidCat $TAG" --notes "$notes" -- *
+            gh release create "$TAG" --draft --title "SolidCat $TAG" --notes-file ../notes.md -- *
           fi

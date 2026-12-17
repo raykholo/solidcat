@@ -17,8 +17,10 @@ SolidCat. Its behaviours, art, and source are described there.
 
 ## Builds
 
-SolidCat runs in the browser only for now; there are no desktop releases yet. The page is built on the newest
-SolidCraft release that the cat has been ported to, and the version is shown in the app's top bar.
+The page is built on the newest SolidCraft release that the cat has been ported to, and the version is shown in
+the app's top bar. From v0.1.0 on, desktop builds for Windows (x64), macOS (Apple silicon), and Linux (x86_64) are on
+the [releases page](https://github.com/raykholo/solidcat/releases). They are not signed: the release notes say how to
+get past the warning at the first start.
 
 The app's source is the `solidcat-own-look` branch of
 [raykholo/solidcraft](https://github.com/raykholo/solidcraft), applied onto the newest public SolidCraft
