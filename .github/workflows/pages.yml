@@ -51,7 +51,8 @@ env:
   # 0.63.0: the same, the theme commit conflicts; held until it is ported.
   # 0.64.0: the same (documents.rs again); held until it is ported.
   # 0.65.0: the same; held until it is ported (#12).
-  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0"
+  # 0.66.0: the same; held until it is ported (#16).
+  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0 v0.66.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
@@ -70,9 +71,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=""
+          held=""
           for candidate in $(gh release list -R tangency-labs/solidcraft --exclude-drafts --exclude-pre-releases --limit 30 --json tagName -q '.[].tagName'); do
             case " $HELD_RELEASES " in
-              *" $candidate "*) echo "held: $candidate" ;;
+              *" $candidate "*) echo "held: $candidate"; held="$held $candidate" ;;
               *) tag=$candidate; break ;;
             esac
           done
@@ -80,6 +82,7 @@ jobs:
           live=$(curl -fsSL "https://raykholo.github.io/solidcat/solidcat-release.txt" 2>/dev/null || true)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "live=$live" >> "$GITHUB_OUTPUT"
+          echo "held=$held" >> "$GITHUB_OUTPUT"
           echo "latest $tag, live ${live:-none}"
           if [ "$live" = "$tag" ] && [ "${{ github.event_name }}" = schedule ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -99,6 +102,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           LIVE: ${{ steps.release.outputs.live }}
+          HELD: ${{ steps.release.outputs.held }}
           BRANCH: ${{ inputs.branch || 'cat' }}
         run: |
           git fetch -q https://github.com/raykholo/solidcraft.git "${BRANCH:-cat}"
@@ -138,7 +142,8 @@ jobs:
                 gh issue create -R "$GITHUB_REPOSITORY" --title "SolidCat does not apply to $TAG" --body "$body" || true
               fi
             fi
-          elif [ "$BRANCH" = cat ] && [ "${{ github.event_name }}" != pull_request ]; then
+          elif [ "$BRANCH" = cat ] && [ -z "$HELD" ] && [ "${{ github.event_name }}" != pull_request ]; then
+            # Only when no newer release is held: a held release is still waiting for its port.
             open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCat does not apply\" in:title" --json number -q '.[0].number')
             if [ -n "$open" ]; then
               gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "the cat branch now applies cleanly to SolidCraft $TAG." || true
@@ -259,6 +264,17 @@ jobs:
           server=$!
           npm run solidcat -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
+      # Every feature announced in #solidcat-updates is in this build (site/tests/checklist.mjs). Nothing
+      # deploys without it: a build once lost the coats and chonk that had been announced.
+      - name: Every announced SolidCat feature is in the build
+        if: steps.release.outputs.skip != 'true'
+        timeout-minutes: 30
+        working-directory: site-repo/site/tests
+        run: |
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run checklist -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence/checklist"
+          kill "$server"
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
         with:
@@ -283,3 +299,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # The same checklist on the live site once it has deployed.
+  live-checklist:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every announced SolidCat feature is live
+        working-directory: site/tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          sleep 60
+          npm run checklist -- https://raykholo.github.io/solidcat/ "$RUNNER_TEMP/live-checklist"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-checklist
+          path: ${{ runner.temp }}/live-checklist
+          if-no-files-found: ignore
