@@ -42,6 +42,9 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
+    // The app turns the cat off, and says so in its log, when the host refuses what the cat's shader asks for.
+    const refused = [];
+    page.on('console', m => { if (/Couldn.t draw the view overlay/.test(m.text())) refused.push(m.text()); });
     await page.goto(url, { waitUntil: 'load', timeout: 180_000 });
     let up = false;
     for (let i = 0; i < 180 && !up; i++) {
@@ -81,6 +84,24 @@ try {
     check(has(/^row:Cat food bowl$/), 'opens on the cat food bowl');
     check(has(/^cat_tree:/), 'the Cat Tree turns the view');
     check(['purrcy', 'pet', 'feed'].every(k => has(new RegExp(`^ribbon:cat:${k}$`))), 'the Cat tab has Purrcy, Pet, and Feed');
+    // Purrcy's message: beside a cat that rests in the corner, else the normal toast (it has the close button).
+    // The box once rode along on the walking cat.
+    const helper = async () => (await call('ui.handles', { prefix: 'cat_helper:' })).map(h => [name(h), Math.round(h.x), Math.round(h.y)]);
+    const spot = (list, handle) => list.find(h => h[0] === handle)?.slice(1).join();
+    let greeting = [];
+    for (let i = 0; i < 60 && !spot(greeting, 'cat_helper:not_now'); i++) { greeting = await helper(); await page.waitForTimeout(500); }
+    check(!!spot(greeting, 'cat_helper:not_now'), 'Purrcy says hello on the first visit');
+    await page.screenshot({ path: shot('hello') });
+    for (let i = 0; i < 24; i++) { await page.mouse.move(500 - 6 * i, 820 + (i % 2) * 4); await page.waitForTimeout(250); }
+    const places = [];
+    for (let i = 0; i < 12; i++) { places.push(await helper()); await page.mouse.move(350 - 4 * i, 820 + (i % 2) * 4); await page.waitForTimeout(250); }
+    await page.screenshot({ path: shot('walking-message') });
+    check(places.every(list => spot(list, 'cat_helper:close')), 'a walking cat speaks in the normal toast');
+    check(new Set(places.map(list => spot(list, 'cat_helper:not_now'))).size === 1, 'the message holds still while the cat walks');
+    const [noX, noY] = places.at(-1).find(h => h[0] === 'cat_helper:not_now')?.slice(1) ?? [0, 0];
+    await call('ui.click', { x: noX, y: noY });
+    await page.waitForTimeout(1500);
+    check((await helper()).length === 0, 'Not now puts the message away');
     for (const action of ['pet', 'feed']) {
       const target = handles.find(h => name(h) === `ribbon:cat:${action}`);
       if (!target) continue;
@@ -89,6 +110,26 @@ try {
       await page.screenshot({ path: shot(`cat-${action}`) });
       check(errors.length === 0, `Cat tab: ${action} works without errors`);
     }
+    // The yarn ball: out with the cat, under the pointer, and dragged. It once turned the cat off on the live site.
+    const pick = async row => {
+      for (const target of ['titlebar:solidcat', row]) {
+        const at = (await call('ui.handles', {})).find(h => name(h) === target);
+        if (!at) return false;
+        await call('ui.click', { x: at.x, y: at.y });
+        await page.waitForTimeout(800);
+      }
+      return true;
+    };
+    check(await pick('menu:solidcat:yarn'), 'the SolidCat menu has the yarn ball');
+    await page.waitForTimeout(4000);
+    for (let y = 620; y < 940; y += 12) await page.mouse.move(800, y);
+    await page.mouse.down();
+    await page.mouse.move(700, 700, { steps: 12 });
+    await page.mouse.up();
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: shot('yarn') });
+    check(refused.length === 0, 'the yarn ball does not turn the cat off', refused[0]);
+    await pick('menu:solidcat:yarn');
     // Posts 13-14: History ends with the green-eyed cat head. It has no handle; its clip is evidence.
     const last = handles.filter(h => /^timeline:/.test(name(h))).sort((a, b) => a.x - b.x).at(-1);
     if (last) await page.screenshot({ path: shot('bookend'), clip: { x: last.x - 30, y: last.y - 30, width: 110, height: 60 } });
@@ -124,6 +165,7 @@ try {
     const sliders = (await call('ui.handles', {})).filter(h => /^cat_chonk:slider$/.test(name(h)));
     await page.screenshot({ path: shot('prefs-general') });
     check(sliders.length === 1, 'Preferences General has one chonk slider', `${sliders.length} found`);
+    check(refused.length === 0, 'the app never turned the cat off', refused[0]);
     await context.close();
   }
 } catch (error) {
