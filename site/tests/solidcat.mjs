@@ -558,10 +558,14 @@ const fresh = [await freshColors('light'), await freshColors('dark')];
 const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_, reject) =>
   setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
 // Waived on the software adapter only: a stall, or the overlay's device lost at startup (issue #15; remove that
-// part of the waiver when it is fixed).
+// part of the waiver when it is fixed). After the device is lost the adapter refuses the app's next buffer, and
+// wgpu panics on it (issue #8): the same loss, when the panic is reported first. Any other trap fails the run.
 const SOFTWARE = WEBGPU_ARGS.includes('--use-webgpu-adapter=swiftshader');
-const waivable = error => !(error instanceof AppTrap) && (/did not finish|did not become responsive|did not answer/.test(error.message)
-  || (SOFTWARE && /lost the cat overlay's device at startup/.test(error.message)));
+const REFUSED = /webgpu\.rs[\s\S]*'createBuffer' on 'GPUDevice': createBuffer failed, size \(\d+\) is too large for the implementation when mappedAtCreation == true/;
+const waivable = error => error instanceof AppTrap
+  ? SOFTWARE && REFUSED.test(error.message)
+  : /did not finish|did not become responsive|did not answer/.test(error.message)
+    || (SOFTWARE && /lost the cat overlay's device at startup/.test(error.message));
 const catSession = async () => {
   try { return await limit(session('en-US', true), 18, 'the WebGPU cat session'); } catch (error) {
     if (!waivable(error)) throw error;
@@ -576,7 +580,7 @@ const catSession = async () => {
       // warning, not a failed deploy (the real-GPU feature gate still runs before each deploy). Every
       // failed check inside the session still fails the run, and the WebGL sessions above gate as before.
       await Promise.all([...openBrowsers].map(b => b.close().catch(() => {})));
-      const issue = /lost the cat overlay's device/.test(again.message)
+      const issue = /lost the cat overlay's device|createBuffer failed/.test(again.message)
         ? ' (runner problem, waived until https://github.com/raykholo/solidcat/issues/15 is fixed)' : '';
       console.log(`::warning title=WebGPU cat session stalled::${again.message}; it happened twice${issue}`);
       return { locale: 'en-US', webgpu: 'stalled', reason: again.message };
