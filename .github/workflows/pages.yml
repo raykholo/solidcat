@@ -52,7 +52,8 @@ env:
   # 0.64.0: the same (documents.rs again); held until it is ported.
   # 0.65.0: the same; held until it is ported (#12).
   # 0.66.0: the same; held until it is ported (#16).
-  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0 v0.66.0"
+  # 0.67.0: the same; held until it is ported (#16).
+  HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0 v0.66.0 v0.67.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
@@ -169,9 +170,25 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: steps.release.outputs.skip != 'true'
+      # The release wasm build peaks late (link and wasm-opt) at about 15 GB, and GitHub lost the runner twice during
+      # the tests too. Both run in a capped scope below and swap here.
+      - name: Give the runner 16 GB of swap
+        if: steps.release.outputs.skip != 'true'
+        run: |
+          sudo swapoff -a
+          sudo rm -f /swapfile /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
       - name: Test SolidCat with the features enabled
         if: steps.release.outputs.skip != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.quick)
+        env:
+          CARGO_BUILD_JOBS: "2"
         run: |
+          cat > "$RUNNER_TEMP/solidcat-tests.sh" <<'TESTS'
+          set -euxo pipefail
           cargo test --profile ci --locked -p solidcraft-ui-egui --features cat --lib cat
           cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib edition
           cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib window_title
@@ -187,23 +204,18 @@ jobs:
           cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib prefs -- --skip prefs::pen::tests::tap_discovery_keeps_waiting_then_offers_descriptor_choices
           cargo test --profile ci --locked -p solidcraft-ui-egui --features solidcat --lib i18n
           cargo check --profile ci --locked -p solidcraft --features solidcat
+          TESTS
+          # The same cap as the web build below: the tests swap instead of starving the runner's own agent.
+          sudo -E env PATH="$PATH" HOME="$HOME" \
+            systemd-run --scope --quiet -p MemoryHigh=11G -p MemoryMax=13G -- \
+            setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
+            nice -n 5 /usr/bin/time -v bash "$RUNNER_TEMP/solidcat-tests.sh"
       - name: Install trunk
         if: steps.release.outputs.skip != 'true'
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # The release wasm build peaks late (link and wasm-opt) at about 15 GB; the capped build below swaps here.
-      - name: Give the runner 16 GB of swap
-        if: steps.release.outputs.skip != 'true'
-        run: |
-          sudo swapoff -a
-          sudo rm -f /swapfile /mnt/swapfile
-          sudo fallocate -l 16G /mnt/swapfile
-          sudo chmod 600 /mnt/swapfile
-          sudo mkswap /mnt/swapfile
-          sudo swapon /mnt/swapfile
-          free -h
       - name: Build the web app with SolidCat on
         if: steps.release.outputs.skip != 'true'
         working-directory: apps/solidcraft-web
