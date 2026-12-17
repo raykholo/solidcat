@@ -276,6 +276,18 @@ jobs:
           server=$!
           npm run solidcat -- http://127.0.0.1:8765/ "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
+      # A stopped app says so in plain words (issue #8), and the service worker installs: changing the page without
+      # its listed hash had kept it from installing, so the site never worked offline.
+      - name: A stopped app shows a message, and the site works offline
+        if: steps.release.outputs.skip != 'true'
+        timeout-minutes: 10
+        working-directory: site-repo/site/tests
+        run: |
+          python3 -m http.server 8767 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run stopped -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
+          npm run offline -- http://127.0.0.1:8767/
+          kill "$server"
       # Every feature announced in #solidcat-updates is in this build (site/tests/checklist.mjs). Nothing
       # deploys without it: a build once lost the coats and chonk that had been announced.
       - name: Every announced SolidCat feature is in the build
