@@ -2,7 +2,7 @@ name: Release
 
 # Desktop builds of SolidCat (SolidCraft built with the `solidcat` feature), for a v* tag on this repo:
 #   Linux x86_64    AppImage
-#   Windows x64     .msi and a portable .zip
+#   Windows x64     a portable .zip (no .msi: upstream's installs as SolidCraft, over a real SolidCraft)
 #   macOS arm64     .dmg (not signed or notarised)
 # Each job takes the SolidCraft release the live site runs (or the one dispatched): the newest one can be a release
 # the cat has not been ported to yet. It cherry-picks the cat branch of raykholo/solidcraft onto it (site/apply.sh)
@@ -153,18 +153,13 @@ jobs:
         shell: bash
         working-directory: solidcraft
         run: python3 ../site-repo/scripts/desktop-features.py packaging/windows/package.ps1
-      - name: Install WiX
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix --version 5.0.2
-          wix extension add -g WixToolset.UI.wixext/5.0.2 WixToolset.Util.wixext/5.0.2
-      - name: Build and package (msi, portable zip)
+      - name: Build and package (portable zip)
         shell: pwsh
         working-directory: solidcraft
-        run: ./packaging/windows/package.ps1 -Arch x64
+        run: ./packaging/windows/package.ps1 -Arch x64 -PortableOnly
       # DXC beside the exe: without it Direct3D 12 compiles shaders with FXC, and the cat's
-      # pipelines take minutes instead of seconds. Both packages must carry both DLLs.
-      - name: Check the packages carry DXC
+      # pipelines take minutes instead of seconds. The package must carry both DLLs.
+      - name: Check the package carries DXC
         shell: pwsh
         working-directory: solidcraft
         run: |
@@ -174,13 +169,7 @@ jobs:
           foreach ($dll in 'dxcompiler.dll', 'dxil.dll') {
             if ($names -notcontains $dll) { throw "$($zip.Name) has no $dll" }
           }
-          $msi = Get-ChildItem dist/release/*.msi | Select-Object -First 1
-          $out = Join-Path $env:RUNNER_TEMP 'msi-files'
-          Start-Process msiexec -ArgumentList '/a', "`"$($msi.FullName)`"", '/qn', "TARGETDIR=`"$out`"" -Wait
-          foreach ($dll in 'dxcompiler.dll', 'dxil.dll') {
-            if (-not (Get-ChildItem -Recurse $out -Filter $dll)) { throw "$($msi.Name) has no $dll" }
-          }
-          Write-Output "ok: both packages carry dxcompiler.dll and dxil.dll"
+          Write-Output "ok: the package carries dxcompiler.dll and dxil.dll"
       - name: Check the binary excludes usage statistics
         shell: pwsh
         working-directory: solidcraft
@@ -194,9 +183,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows-x64
-          path: |
-            solidcraft/dist/release/*.msi
-            solidcraft/dist/release/*-portable.zip
+          path: solidcraft/dist/release/*-portable.zip
           if-no-files-found: error
 
   macos:
@@ -290,9 +277,11 @@ jobs:
           cat > ../notes.md <<NOTES
           SolidCat is SolidCraft with a cat, built on SolidCraft $BASE. It also runs in your browser: https://raykholo.github.io/solidcat/
 
-          - **Windows (x64):** the \`.msi\` installs it; the \`-portable.zip\` runs from any folder. It is not signed, so Windows may say it protected your PC: choose More info, then Run anyway.
+          - **Windows (x64):** unpack the \`-portable.zip\` anywhere and start \`solidcraft.exe\`. It is not signed, so Windows may say it protected your PC: choose More info, then Run anyway.
           - **macOS (Apple silicon only):** the \`.dmg\`. It is not notarized, so macOS blocks the first start: open System Settings, Privacy & Security, and choose Open Anyway.
           - **Linux (x86_64):** the \`.AppImage\`. Make it executable, then run it.
+
+          The cat needs a graphics card with Vulkan, Metal, or Direct3D 12; on older ones the app runs without it. SolidCat does not update itself: new versions appear on this page.
           NOTES
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" --clobber -- *
