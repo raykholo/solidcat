@@ -119,7 +119,12 @@ try {
     // The yarn ball: out with the cat, under the pointer, and dragged. It once turned the cat off on the live site.
     const pick = async row => {
       for (const target of ['titlebar:solidcat', row]) {
-        const at = (await call('ui.handles', {})).find(h => name(h) === target);
+        // Software graphics can take a few seconds to draw the open menu, so wait for the row.
+        let at;
+        for (let i = 0; i < 20 && !at; i++) {
+          at = (await call('ui.handles', {})).find(h => name(h) === target);
+          if (!at) await page.waitForTimeout(500);
+        }
         if (!at) return false;
         await call('ui.click', { x: at.x, y: at.y });
         await page.waitForTimeout(800);
