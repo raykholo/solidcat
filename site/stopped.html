@@ -1,0 +1,55 @@
+  <!-- SolidCat: say in plain words that the app has stopped. A panic ends the app's frame loop and leaves a frozen
+       picture (issue #8: the browser refuses a WebGPU buffer, usually where there is no real graphics card). The
+       app's own panic card, with the raw error in a corner, gives way to this one; the console keeps the error. -->
+  <style>
+    #solidcat_stopped { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; padding: 16px;
+      background: rgb(40 24 12 / .45); font: 16px/1.5 system-ui, sans-serif; }
+    #solidcat_stopped > div { box-sizing: border-box; max-width: 460px; padding: 24px; border-radius: 12px;
+      background: #fdf6ee; color: #2e2118; box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+    #solidcat_stopped h1 { margin: 0 0 8px; font-size: 20px; }
+    #solidcat_stopped p { margin: 0 0 16px; }
+    #solidcat_stopped button { padding: 8px 18px; border: 0; border-radius: 8px; background: #a8480f; color: #fff;
+      font: inherit; cursor: pointer; }
+    #solidcat_stopped button:focus-visible { outline: 3px solid #2e2118; outline-offset: 2px; }
+    @media (prefers-color-scheme: dark) {
+      #solidcat_stopped > div { background: #2b211a; color: #f6e9db; }
+      #solidcat_stopped button:focus-visible { outline-color: #f6e9db; }
+    }
+  </style>
+  <script>
+    (() => {
+      const stopped = (report) => {
+        if (document.getElementById("solidcat_stopped")) return;
+        const graphics = /wgpu|webgpu|GPU(Device|Queue|Buffer|Texture|Canvas)|createBuffer/i.test(report);
+        const cover = document.createElement("div"), card = document.createElement("div");
+        cover.id = "solidcat_stopped";
+        card.setAttribute("role", "alertdialog");
+        card.setAttribute("aria-labelledby", "solidcat_stopped_title");
+        card.setAttribute("aria-describedby", "solidcat_stopped_text");
+        const title = document.createElement("h1"), text = document.createElement("p"), reload = document.createElement("button");
+        title.id = "solidcat_stopped_title";
+        text.id = "solidcat_stopped_text";
+        title.textContent = graphics ? "SolidCat's graphics stopped" : "SolidCat stopped";
+        text.textContent = graphics
+          ? "This browser's GPU stopped responding, and SolidCat needs a working one for WebGPU. Reload to try again. " +
+            "On a virtual machine or a remote desktop, use a computer with its own graphics card instead."
+          : "The app ran into an error and can't go on. Reload to start it again.";
+        reload.textContent = "Reload";
+        reload.onclick = () => location.reload();
+        card.append(title, text, reload);
+        cover.append(card);
+        // The app listens for keys and pointers on the page; none of these are meant for it now.
+        for (const kind of ["keydown", "keyup", "pointerdown", "pointerup", "wheel"]) cover.addEventListener(kind, (e) => e.stopPropagation());
+        document.getElementById("panic-card")?.remove();
+        document.body.append(cover);
+        reload.focus();
+      };
+      // The app's panic report goes to console.error, with the reason in it.
+      const error = console.error;
+      console.error = function (...args) {
+        error.apply(this, args);
+        const report = args.map(String).join(" ");
+        if (report.includes("panicked at")) setTimeout(stopped, 0, report);
+      };
+    })();
+  </script>
