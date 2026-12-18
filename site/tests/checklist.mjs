@@ -90,18 +90,24 @@ try {
     const spot = (list, handle) => list.find(h => h[0] === handle)?.slice(1).join();
     let greeting = [];
     for (let i = 0; i < 60 && !spot(greeting, 'cat_helper:not_now'); i++) { greeting = await helper(); await page.waitForTimeout(500); }
-    check(!!spot(greeting, 'cat_helper:not_now'), 'Purrcy says hello on the first visit');
     await page.screenshot({ path: shot('hello') });
-    for (let i = 0; i < 24; i++) { await page.mouse.move(500 - 6 * i, 820 + (i % 2) * 4); await page.waitForTimeout(250); }
-    const places = [];
-    for (let i = 0; i < 12; i++) { places.push(await helper()); await page.mouse.move(350 - 4 * i, 820 + (i % 2) * 4); await page.waitForTimeout(250); }
-    await page.screenshot({ path: shot('walking-message') });
-    check(places.every(list => spot(list, 'cat_helper:close')), 'a walking cat speaks in the normal toast');
-    check(new Set(places.map(list => spot(list, 'cat_helper:not_now'))).size === 1, 'the message holds still while the cat walks');
-    const [noX, noY] = places.at(-1).find(h => h[0] === 'cat_helper:not_now')?.slice(1) ?? [0, 0];
-    await call('ui.click', { x: noX, y: noY });
-    await page.waitForTimeout(1500);
-    check((await helper()).length === 0, 'Not now puts the message away');
+    if (!gpu) {
+      // Software WebGL draws no cat, and a cat that is not drawn says nothing. The GPU=1 run checks the messages.
+      check(greeting.length === 0, 'a cat that is not drawn says nothing (the messages are checked with GPU=1)');
+    } else {
+      check(!!spot(greeting, 'cat_helper:not_now'), 'Purrcy says hello on the first visit');
+      for (let i = 0; i < 24; i++) { await page.mouse.move(500 - 6 * i, 820 + (i % 2) * 4); await page.waitForTimeout(250); }
+      const places = [];
+      for (let i = 0; i < 12; i++) { places.push(await helper()); await page.mouse.move(350 - 4 * i, 820 + (i % 2) * 4); await page.waitForTimeout(250); }
+      await page.screenshot({ path: shot('walking-message') });
+      const at = places.map(list => spot(list, 'cat_helper:not_now'));
+      check(places.every(list => spot(list, 'cat_helper:close')), 'a walking cat speaks in the normal toast');
+      check(at.every(Boolean) && new Set(at).size === 1, 'the message holds still while the cat walks');
+      const [noX, noY] = places.at(-1).find(h => h[0] === 'cat_helper:not_now')?.slice(1) ?? [0, 0];
+      await call('ui.click', { x: noX, y: noY });
+      await page.waitForTimeout(1500);
+      check(at.every(Boolean) && (await helper()).length === 0, 'Not now puts the message away');
+    }
     for (const action of ['pet', 'feed']) {
       const target = handles.find(h => name(h) === `ribbon:cat:${action}`);
       if (!target) continue;
