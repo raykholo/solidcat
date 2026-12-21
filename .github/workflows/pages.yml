@@ -55,6 +55,9 @@ env:
   # 0.67.0: the same; held until it is ported (#16).
   HELD_RELEASES: "v0.62.0 v0.63.0 v0.64.0 v0.65.0 v0.66.0 v0.67.0 v0.67.1"
   TRUNK_VERSION: v0.21.14
+  # SolidCat's branch on raykholo/solidcraft. Each port to a new SolidCraft release is a new
+  # branch (branches are never force-pushed): cat-0.69 is the port onto 0.69.0 (#16).
+  CAT_BRANCH: cat-0.69
 
 jobs:
   build:
@@ -104,9 +107,9 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
           LIVE: ${{ steps.release.outputs.live }}
           HELD: ${{ steps.release.outputs.held }}
-          BRANCH: ${{ inputs.branch || 'cat' }}
+          BRANCH: ${{ inputs.branch || env.CAT_BRANCH }}
         run: |
-          git fetch -q https://github.com/raykholo/solidcraft.git "${BRANCH:-cat}"
+          git fetch -q https://github.com/raykholo/solidcraft.git "${BRANCH:-$CAT_BRANCH}"
           branch_tip=$(git rev-parse FETCH_HEAD)
           built_tag=$TAG
           fallback=false
@@ -115,7 +118,7 @@ jobs:
           if ! git -c user.name=solidcat -c user.email=solidcat@users.noreply.github.com cherry-pick "$base..$branch_tip"; then
             git cherry-pick --abort || true
             failed=true
-            if [ "$BRANCH" = cat ] && [ -n "$LIVE" ] && [ "$LIVE" != "$TAG" ]; then
+            if [ "$BRANCH" = "$CAT_BRANCH" ] && [ -n "$LIVE" ] && [ "$LIVE" != "$TAG" ]; then
               if git fetch origin "refs/tags/$LIVE:refs/tags/$LIVE" &&
                  git checkout --detach "refs/tags/$LIVE" &&
                  base=$(git merge-base "refs/tags/$LIVE" "$branch_tip") &&
@@ -129,7 +132,7 @@ jobs:
               fi
             fi
             # One issue for the whole outage, including successful fallback builds.
-            if [ "$BRANCH" = cat ] && [ "${{ github.event_name }}" != pull_request ]; then
+            if [ "$BRANCH" = "$CAT_BRANCH" ] && [ "${{ github.event_name }}" != pull_request ]; then
               run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
               body="The site keeps building on ${LIVE:-its previous release} until the cat branch is rebased onto $TAG. Run: $run"
               if [ "$failed" = true ]; then
@@ -143,7 +146,7 @@ jobs:
                 gh issue create -R "$GITHUB_REPOSITORY" --title "SolidCat does not apply to $TAG" --body "$body" || true
               fi
             fi
-          elif [ "$BRANCH" = cat ] && [ -z "$HELD" ] && [ "${{ github.event_name }}" != pull_request ]; then
+          elif [ "$BRANCH" = "$CAT_BRANCH" ] && [ -z "$HELD" ] && [ "${{ github.event_name }}" != pull_request ]; then
             # Only when no newer release is held: a held release is still waiting for its port.
             open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCat does not apply\" in:title" --json number -q '.[0].number')
             if [ -n "$open" ]; then
@@ -151,7 +154,7 @@ jobs:
             fi
           fi
           if [ "$failed" = true ]; then
-            echo "::error title=SolidCat does not apply to $TAG::rebase raykholo/solidcraft's cat branch onto $TAG"
+            echo "::error title=SolidCat does not apply to $TAG::port raykholo/solidcraft's $CAT_BRANCH branch onto $TAG (a new branch, set CAT_BRANCH)"
             exit 1
           fi
           echo "tag=$built_tag" >> "$GITHUB_OUTPUT"
