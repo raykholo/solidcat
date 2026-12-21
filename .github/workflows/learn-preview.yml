@@ -53,7 +53,23 @@ jobs:
           tag=${LEARN_TAG:-$(gh release view -R raykholo/solidcraft-learn --json tagName -q .tagName)}
           gh release download "$tag" -R raykholo/solidcraft-learn -p learn.zip -D "$RUNNER_TEMP/learn"
           sha256sum "$RUNNER_TEMP/learn/learn.zip"
-          printf '[{"name":"Learn","url":"raykholo/solidcraft-learn@%s","web_url":"plugins/learn.zip"}]\n' "$tag" > assets/featured-plugins.json
+          python3 - "$tag" <<'PYTHON'
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path("assets/featured-plugins.json")
+          entries = json.loads(path.read_text())
+          prefix = "raykholo/solidcraft-learn@"
+          matches = [entry for entry in entries if entry.get("url", "").startswith(prefix)]
+          if not matches:
+              sys.exit("::error::No raykholo/solidcraft-learn@ entry in assets/featured-plugins.json")
+          for entry in matches:
+              entry["url"] = prefix + sys.argv[1]
+              # Relative URLs pass valid_web_url and resolve beneath /solidcat/learn-preview/.
+              entry["web_url"] = "plugins/learn.zip"
+          path.write_text(json.dumps(entries, indent=2) + "\n")
+          PYTHON
           echo "LEARN_TAG=$tag" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.99.1
         with:
