@@ -6,6 +6,9 @@ name: Learn preview
 # solidcraft-learn GitHub release, copied next to the preview because a browser cannot download
 # GitHub release files from another site.
 on:
+  # A pull request that changes this workflow builds the preview (never deploys), with the defaults below.
+  pull_request:
+    paths: [".github/workflows/learn-preview.yml"]
   workflow_dispatch:
     inputs:
       branch:
@@ -27,10 +30,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 env:
   CARGO_TERM_COLOR: always
   TRUNK_VERSION: v0.21.14
@@ -43,7 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: raykholo/solidcraft
-          ref: ${{ inputs.branch }}
+          ref: ${{ inputs.branch || 'cat-learn' }}
           fetch-depth: 1
       - name: The Learn package from its release, listed as featured
         env:
@@ -135,6 +134,10 @@ jobs:
     needs: build
     if: inputs.deploy && vars.SOLIDCAT_LIVE == 'true'
     runs-on: ubuntu-latest
+    # Only the deploy shares the live site's queue: the build runs beside a site build.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}learn-preview/
