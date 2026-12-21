@@ -32,6 +32,7 @@ on:
         default: cat
 
 permissions:
+  actions: read
   contents: read
   issues: write
   pages: write
@@ -315,6 +316,25 @@ jobs:
           name: solidcat-evidence
           path: ${{ runner.temp }}/solidcat-evidence
           if-no-files-found: ignore
+      # The live site as built, kept for learn-preview.yml, which deploys it again with the preview beside it.
+      - uses: actions/upload-artifact@v4
+        if: steps.release.outputs.skip != 'true' && github.event_name != 'pull_request'
+        with:
+          name: site-live
+          path: dist/web
+          retention-days: 90
+      # The Learn preview (learn-preview.yml) stays at /learn-preview/ when the live site deploys again.
+      - name: Keep the Learn preview beside the site
+        if: steps.release.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow learn-preview.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+          if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/web/learn-preview; then
+            echo "kept the Learn preview from run $run"
+          else
+            echo "no Learn preview to keep"
+          fi
       - uses: actions/configure-pages@v5
         if: steps.release.outputs.skip != 'true'
       - uses: actions/upload-pages-artifact@v3
