@@ -27,9 +27,9 @@ on:
         type: boolean
         default: false
       branch:
-        description: "raykholo/solidcraft branch to apply (try a rebased branch before it becomes cat)"
+        description: "raykholo/solidcraft branch to apply (empty: CAT_BRANCH; or a branch to try before it becomes that)"
         type: string
-        default: cat
+        default: ""
 
 permissions:
   actions: read
