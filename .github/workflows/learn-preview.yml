@@ -16,7 +16,7 @@ on:
         type: string
         default: cat-learn
       learn:
-        description: "raykholo/solidcraft-learn release tag (empty: the latest)"
+        description: "raykholo/solidcraft-learn release tag (empty: the one the branch features)"
         type: string
         default: ""
       deploy:
@@ -49,9 +49,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LEARN_TAG: ${{ inputs.learn }}
         run: |
-          tag=${LEARN_TAG:-$(gh release view -R raykholo/solidcraft-learn --json tagName -q .tagName)}
+          # The branch's featured version, not GitHub's "Latest": older versions need a folder, which a browser hasn't got.
+          tag=${LEARN_TAG:-$(python3 -c 'import json; print(next(e["url"].split("@")[1] for e in json.load(open("assets/featured-plugins.json")) if e["url"].startswith("raykholo/solidcraft-learn@")))')}
           gh release download "$tag" -R raykholo/solidcraft-learn -p learn.zip -D "$RUNNER_TEMP/learn"
           sha256sum "$RUNNER_TEMP/learn/learn.zip"
+          python3 -I - "$RUNNER_TEMP/learn/learn.zip" <<'PYTHON'
+          import json
+          import sys
+          import zipfile
+
+          package = zipfile.ZipFile(sys.argv[1])
+          name = next(n for n in package.namelist() if n.split("/")[-1] == "plugin.json")
+          manifest = json.loads(package.read(name))
+          permissions = manifest["runtime"].get("permissions", {})
+          folders = [f["name"] for f in permissions.get("files", []) if not f.get("optional")]
+          if folders:
+              sys.exit(f"::error::Learn {manifest['version']} needs a folder ({', '.join(folders)}), so it can't be installed in a browser")
+          print("Learn", manifest["version"], "installs without a folder")
+          PYTHON
           python3 - "$tag" <<'PYTHON'
           import json
           import sys
