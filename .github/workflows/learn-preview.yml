@@ -77,6 +77,8 @@ jobs:
         with:
           workspaces: ". -> target"
           shared-key: learn-preview
+          # A failed build keeps what it compiled, so the next round starts from there.
+          cache-on-failure: true
       - name: Give the runner 16 GB of swap
         run: |
           sudo swapoff -a
