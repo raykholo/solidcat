@@ -58,6 +58,9 @@ env:
   # SolidCat's branch on raykholo/solidcraft. Each port to a new SolidCraft release is a new
   # branch (branches are never force-pushed): cat-0.69 is the port onto 0.69.0 (#16).
   CAT_BRANCH: cat-0.69
+  # Pre-releases the site builds on anyway, named one by one. 0.69.0 is still marked
+  # pre-release on GitHub; the cat is ported to it (#16).
+  PRERELEASES_TAKEN: "v0.69.0"
 
 jobs:
   build:
@@ -76,7 +79,7 @@ jobs:
         run: |
           tag=""
           held=""
-          for candidate in $(gh release list -R tangency-labs/solidcraft --exclude-drafts --exclude-pre-releases --limit 30 --json tagName -q '.[].tagName'); do
+          for candidate in $(gh release list -R tangency-labs/solidcraft --exclude-drafts --limit 30 --json tagName,isPrerelease -q ".[] | select(.isPrerelease == false or (.tagName as \$t | \" $PRERELEASES_TAKEN \" | contains(\" \(\$t) \"))) | .tagName"); do
             case " $HELD_RELEASES " in
               *" $candidate "*) echo "held: $candidate"; held="$held $candidate" ;;
               *) tag=$candidate; break ;;
