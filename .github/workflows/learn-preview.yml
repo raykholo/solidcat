@@ -16,7 +16,7 @@ on:
         type: string
         default: cat-learn
       learn:
-        description: "raykholo/solidcraft-learn release tag (empty: the one the branch features)"
+        description: "raykholo/solidcraft-learn release tag (empty: the one the branch features; with from_run: the one that run has)"
         type: string
         default: ""
       from_run:
@@ -142,10 +142,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FROM_RUN: ${{ inputs.from_run }}
+          LEARN_TAG: ${{ inputs.learn }}
         run: |
           workflow=$(gh run view "$FROM_RUN" -R "$GITHUB_REPOSITORY" --json workflowName,conclusion -q '"\(.workflowName) \(.conclusion)"')
           [ "$workflow" = "Learn preview success" ] || { echo "::error::run $FROM_RUN is not a finished Learn preview build ($workflow)"; exit 1; }
           gh run download "$FROM_RUN" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/learn-preview
+          # The page installs Learn from the package beside it, so another Learn needs no new app build
+          # (as long as the app has the commands and capabilities it asks for).
+          if [ -n "$LEARN_TAG" ]; then
+            gh release download "$LEARN_TAG" -R raykholo/solidcraft-learn -p learn.zip -D dist/learn-preview/plugins --clobber
+            sha256sum dist/learn-preview/plugins/learn.zip
+            printf '%s learn %s\n' "$(cut -d' ' -f1 dist/learn-preview/learn-preview.txt)" "$LEARN_TAG" > dist/learn-preview/learn-preview.txt
+          fi
           cat dist/learn-preview/learn-preview.txt
           test -s dist/learn-preview/index.html
           test -s dist/learn-preview/plugins/learn.zip
