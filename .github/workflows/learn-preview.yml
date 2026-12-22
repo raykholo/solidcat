@@ -16,7 +16,7 @@ on:
         type: string
         default: cat-learn
       learn:
-        description: "raykholo/solidcraft-learn release tag (empty: the one the branch features)"
+        description: "raykholo/solidcraft-learn release tag (empty: the one the branch features; with from_run: the one that run has)"
         type: string
         default: ""
       from_run:
@@ -120,8 +120,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build the web app with SolidCat and plugins on
         if: ${{ !inputs.from_run }}
-        # The same cap as the live site build.
-        timeout-minutes: 180
+        # wasm-bindgen alone has taken two hours here: the preview is larger than the live site build.
+        timeout-minutes: 270
         working-directory: apps/solidcraft-web
         env:
           CARGO_BUILD_JOBS: "2"
@@ -130,7 +130,7 @@ jobs:
           features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["solidcat"]+[f for f in d if f!="usage-stats"]+(["plugins"] if "plugins" not in d else [])))')
           echo "features: $features"
           sudo -E env PATH="$PATH" HOME="$HOME" \
-            systemd-run --scope --quiet -p MemoryHigh=11G -p MemoryMax=13G -- \
+            systemd-run --scope --quiet -p MemoryHigh=12500M -p MemoryMax=13G -- \
             setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
             nice -n 5 /usr/bin/time -v trunk --config Trunk.solidcat.toml build --release --no-default-features --features "$features" --dist ../../dist/learn-preview --public-url ./
           if grep -rl 'metrics.solidcraft' ../../dist/learn-preview; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
@@ -142,10 +142,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FROM_RUN: ${{ inputs.from_run }}
+          LEARN_TAG: ${{ inputs.learn }}
         run: |
           workflow=$(gh run view "$FROM_RUN" -R "$GITHUB_REPOSITORY" --json workflowName,conclusion -q '"\(.workflowName) \(.conclusion)"')
           [ "$workflow" = "Learn preview success" ] || { echo "::error::run $FROM_RUN is not a finished Learn preview build ($workflow)"; exit 1; }
           gh run download "$FROM_RUN" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/learn-preview
+          # The page installs Learn from the package beside it, so another Learn needs no new app build
+          # (as long as the app has the commands and capabilities it asks for).
+          if [ -n "$LEARN_TAG" ]; then
+            gh release download "$LEARN_TAG" -R raykholo/solidcraft-learn -p learn.zip -D dist/learn-preview/plugins --clobber
+            sha256sum dist/learn-preview/plugins/learn.zip
+            printf '%s learn %s\n' "$(cut -d' ' -f1 dist/learn-preview/learn-preview.txt)" "$LEARN_TAG" > dist/learn-preview/learn-preview.txt
+          fi
           cat dist/learn-preview/learn-preview.txt
           test -s dist/learn-preview/index.html
           test -s dist/learn-preview/plugins/learn.zip
