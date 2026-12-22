@@ -120,8 +120,8 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build the web app with SolidCat and plugins on
         if: ${{ !inputs.from_run }}
-        # The same cap as the live site build.
-        timeout-minutes: 180
+        # wasm-bindgen alone has taken two hours here: the preview is larger than the live site build.
+        timeout-minutes: 270
         working-directory: apps/solidcraft-web
         env:
           CARGO_BUILD_JOBS: "2"
@@ -130,7 +130,7 @@ jobs:
           features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["solidcat"]+[f for f in d if f!="usage-stats"]+(["plugins"] if "plugins" not in d else [])))')
           echo "features: $features"
           sudo -E env PATH="$PATH" HOME="$HOME" \
-            systemd-run --scope --quiet -p MemoryHigh=11G -p MemoryMax=13G -- \
+            systemd-run --scope --quiet -p MemoryHigh=12500M -p MemoryMax=13G -- \
             setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
             nice -n 5 /usr/bin/time -v trunk --config Trunk.solidcat.toml build --release --no-default-features --features "$features" --dist ../../dist/learn-preview --public-url ./
           if grep -rl 'metrics.solidcraft' ../../dist/learn-preview; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
