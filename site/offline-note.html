@@ -38,7 +38,7 @@
       workers.register = (...args) => {
         const registered = register.apply(workers, args);
         registered.then((registration) => {
-          const worker = registration.installing;
+          const worker = registration?.installing; // nothing at all where service workers are blocked
           // With an active worker the app is already kept, and only an update failed.
           const failed = () => worker.state === "redundant" && !registration.active && note();
           worker?.addEventListener("statechange", failed);
