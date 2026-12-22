@@ -27,9 +27,9 @@ on:
         type: boolean
         default: false
       branch:
-        description: "raykholo/solidcraft branch to apply (try a rebased branch before it becomes cat)"
+        description: "raykholo/solidcraft branch to apply (empty: CAT_BRANCH; or a branch to try before it becomes that)"
         type: string
-        default: cat
+        default: ""
 
 permissions:
   actions: read
@@ -190,6 +190,8 @@ jobs:
           sudo swapon /mnt/swapfile
           free -h
       - name: Test SolidCat with the features enabled
+        # A cold cache takes about two hours here (12-21: 116 min); past that a test hangs.
+        timeout-minutes: 150
         if: steps.release.outputs.skip != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.quick)
         env:
           CARGO_BUILD_JOBS: "2"
@@ -228,6 +230,8 @@ jobs:
           curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build the web app with SolidCat on
+        # Under swap wasm-bindgen alone has taken two hours; past three a runner is held for nothing.
+        timeout-minutes: 180
         if: steps.release.outputs.skip != 'true'
         working-directory: apps/solidcraft-web
         env:
