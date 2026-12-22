@@ -72,7 +72,7 @@ jobs:
           path: solidcraft
       - name: Apply SolidCat
         working-directory: solidcraft
-        run: bash ../site-repo/site/apply.sh "${{ needs.prepare.outputs.tag }}" "${{ inputs.branch || 'cat' }}"
+        run: bash ../site-repo/site/apply.sh "${{ needs.prepare.outputs.tag }}" "${{ inputs.branch || 'cat-0.69' }}"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -137,7 +137,7 @@ jobs:
       - name: Apply SolidCat
         shell: bash
         working-directory: solidcraft
-        run: bash ../site-repo/site/apply.sh "${{ needs.prepare.outputs.tag }}" "${{ inputs.branch || 'cat' }}"
+        run: bash ../site-repo/site/apply.sh "${{ needs.prepare.outputs.tag }}" "${{ inputs.branch || 'cat-0.69' }}"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -204,7 +204,7 @@ jobs:
           path: solidcraft
       - name: Apply SolidCat
         working-directory: solidcraft
-        run: bash ../site-repo/site/apply.sh "${{ needs.prepare.outputs.tag }}" "${{ inputs.branch || 'cat' }}"
+        run: bash ../site-repo/site/apply.sh "${{ needs.prepare.outputs.tag }}" "${{ inputs.branch || 'cat-0.69' }}"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin

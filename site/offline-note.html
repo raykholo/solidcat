@@ -1,0 +1,50 @@
+  <!-- SolidCat: say so when this window can't keep the app for offline use. Chromium won't store a file over
+       256 MiB in a private window, and the app's wasm is larger, so the service worker never installs there. -->
+  <style>
+    #solidcat_offline_note { position: fixed; left: 50%; top: 172px; transform: translateX(-50%); z-index: 2147483646;
+      box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px);
+      padding: 10px 12px 10px 16px; border-radius: 10px; background: #fdf6ee; color: #2e2118;
+      box-shadow: 0 6px 24px rgb(0 0 0 / .3); font: 14px/1.45 system-ui, sans-serif; }
+    #solidcat_offline_note button { flex: none; padding: 5px 12px; border: 0; border-radius: 7px; background: #a8480f; color: #fff;
+      font: inherit; cursor: pointer; }
+    #solidcat_offline_note button:focus-visible { outline: 3px solid #2e2118; outline-offset: 2px; }
+    @media (prefers-color-scheme: dark) {
+      #solidcat_offline_note { background: #2b211a; color: #f6e9db; }
+      #solidcat_offline_note button:focus-visible { outline-color: #f6e9db; }
+    }
+  </style>
+  <script>
+    (() => {
+      const note = () => {
+        if (document.getElementById("solidcat_offline_note")) return;
+        const card = document.createElement("div"), text = document.createElement("span"), close = document.createElement("button");
+        card.id = "solidcat_offline_note";
+        card.setAttribute("role", "status");
+        text.textContent = "SolidCat won't work offline from this window. In a private window, it can't be saved for offline use: open it in a normal window instead.";
+        close.textContent = "OK";
+        close.onclick = () => card.remove();
+        card.append(text, close);
+        // The app listens for keys and pointers on the page; none of these are meant for it.
+        for (const kind of ["keydown", "keyup", "pointerdown", "pointerup", "wheel"]) card.addEventListener(kind, (e) => e.stopPropagation());
+        document.body.append(card);
+      };
+      const workers = navigator.serviceWorker;
+      if (!workers) {
+        // Firefox has no service workers in a private window. A page without HTTPS has none anywhere.
+        if (window.isSecureContext) addEventListener("load", note);
+        return;
+      }
+      const register = workers.register;
+      workers.register = (...args) => {
+        const registered = register.apply(workers, args);
+        registered.then((registration) => {
+          const worker = registration?.installing; // nothing at all where service workers are blocked
+          // With an active worker the app is already kept, and only an update failed.
+          const failed = () => worker.state === "redundant" && !registration.active && note();
+          worker?.addEventListener("statechange", failed);
+          if (worker) failed();
+        }, note);
+        return registered;
+      };
+    })();
+  </script>

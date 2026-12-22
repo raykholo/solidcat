@@ -1,0 +1,125 @@
+name: Learn preview
+
+# Builds SolidCat with the Learn plugin prototype (a raykholo/solidcraft branch: SolidCat, upstream's Learn
+# integration, and the browser plugin backend) and deploys it at /learn-preview/, beside the live site,
+# which stays as pages.yml last built it. Learn installs from the featured list: its package is the
+# solidcraft-learn GitHub release, copied next to the preview because a browser cannot download
+# GitHub release files from another site.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "raykholo/solidcraft branch to build"
+        type: string
+        default: cat-learn
+      learn:
+        description: "raykholo/solidcraft-learn release tag (empty: the latest)"
+        type: string
+        default: ""
+      deploy:
+        description: "Deploy the preview (disable to inspect the artifact only)"
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TRUNK_VERSION: v0.21.14
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: raykholo/solidcraft
+          ref: ${{ inputs.branch }}
+          fetch-depth: 1
+      - name: The Learn package from its release, listed as featured
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEARN_TAG: ${{ inputs.learn }}
+        run: |
+          tag=${LEARN_TAG:-$(gh release view -R raykholo/solidcraft-learn --json tagName -q .tagName)}
+          gh release download "$tag" -R raykholo/solidcraft-learn -p learn.zip -D "$RUNNER_TEMP/learn"
+          sha256sum "$RUNNER_TEMP/learn/learn.zip"
+          printf '[{"name":"Learn","url":"raykholo/solidcraft-learn@%s","web_url":"plugins/learn.zip"}]\n' "$tag" > assets/featured-plugins.json
+          echo "LEARN_TAG=$tag" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          workspaces: ". -> target"
+          shared-key: learn-preview
+      - name: Give the runner 16 GB of swap
+        run: |
+          sudo swapoff -a
+          sudo rm -f /swapfile /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+      - name: Install trunk
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the web app with SolidCat and plugins on
+        working-directory: apps/solidcraft-web
+        env:
+          CARGO_BUILD_JOBS: "2"
+          BINARYEN_CORES: "2"
+        run: |
+          features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["solidcat"]+[f for f in d if f!="usage-stats"]+(["plugins"] if "plugins" not in d else [])))')
+          echo "features: $features"
+          sudo -E env PATH="$PATH" HOME="$HOME" \
+            systemd-run --scope --quiet -p MemoryHigh=11G -p MemoryMax=13G -- \
+            setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
+            nice -n 5 /usr/bin/time -v trunk --config Trunk.solidcat.toml build --release --no-default-features --features "$features" --dist ../../dist/learn-preview --public-url ./
+          if grep -rl 'metrics.solidcraft' ../../dist/learn-preview; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
+          mkdir -p ../../dist/learn-preview/plugins
+          cp "$RUNNER_TEMP/learn/learn.zip" ../../dist/learn-preview/plugins/learn.zip
+          printf '%s learn %s\n' "$(git rev-parse --short HEAD)" "$LEARN_TAG" > ../../dist/learn-preview/learn-preview.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: learn-preview
+          path: dist/learn-preview
+          retention-days: 90
+      - name: The live site, with the preview beside it
+        if: inputs.deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow pages.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n site-live -D dist/site
+          rm -rf dist/site/learn-preview
+          cp -r dist/learn-preview dist/site/learn-preview
+      - uses: actions/configure-pages@v5
+        if: inputs.deploy
+      - uses: actions/upload-pages-artifact@v3
+        if: inputs.deploy
+        with:
+          path: dist/site
+
+  deploy:
+    needs: build
+    if: inputs.deploy && vars.SOLIDCAT_LIVE == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}learn-preview/
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
