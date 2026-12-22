@@ -301,7 +301,7 @@ jobs:
           python3 -m http.server 8767 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
           server=$!
           npm run stopped -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
-          npm run offline -- http://127.0.0.1:8767/
+          npm run offline -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
       # Every feature announced in #solidcat-updates is in this build (site/tests/checklist.mjs). Nothing
       # deploys without it: a build once lost the coats and chonk that had been announced.

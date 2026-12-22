@@ -19,6 +19,10 @@ on:
         description: "raykholo/solidcraft-learn release tag (empty: the one the branch features)"
         type: string
         default: ""
+      from_run:
+        description: "Deploy the preview a finished run of this workflow built (its run id), without building again"
+        type: string
+        default: ""
       deploy:
         description: "Deploy the preview (disable to inspect the artifact only)"
         type: boolean
@@ -40,11 +44,13 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.from_run }}
         with:
           repository: raykholo/solidcraft
           ref: ${{ inputs.branch || 'cat-learn' }}
           fetch-depth: 1
       - name: The Learn package from its release, listed as featured
+        if: ${{ !inputs.from_run }}
         env:
           GH_TOKEN: ${{ github.token }}
           LEARN_TAG: ${{ inputs.learn }}
@@ -86,15 +92,18 @@ jobs:
           PYTHON
           echo "LEARN_TAG=$tag" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@1.99.1
+        if: ${{ !inputs.from_run }}
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        if: ${{ !inputs.from_run }}
         with:
           workspaces: ". -> target"
           shared-key: learn-preview
           # A failed build keeps what it compiled, so the next round starts from there.
           cache-on-failure: true
       - name: Give the runner 16 GB of swap
+        if: ${{ !inputs.from_run }}
         run: |
           sudo swapoff -a
           sudo rm -f /swapfile /mnt/swapfile
@@ -104,11 +113,13 @@ jobs:
           sudo swapon /mnt/swapfile
           free -h
       - name: Install trunk
+        if: ${{ !inputs.from_run }}
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Build the web app with SolidCat and plugins on
+        if: ${{ !inputs.from_run }}
         # The same cap as the live site build.
         timeout-minutes: 180
         working-directory: apps/solidcraft-web
@@ -126,6 +137,18 @@ jobs:
           mkdir -p ../../dist/learn-preview/plugins
           cp "$RUNNER_TEMP/learn/learn.zip" ../../dist/learn-preview/plugins/learn.zip
           printf '%s learn %s\n' "$(git rev-parse --short HEAD)" "$LEARN_TAG" > ../../dist/learn-preview/learn-preview.txt
+      - name: The preview a finished run built
+        if: inputs.from_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM_RUN: ${{ inputs.from_run }}
+        run: |
+          workflow=$(gh run view "$FROM_RUN" -R "$GITHUB_REPOSITORY" --json workflowName,conclusion -q '"\(.workflowName) \(.conclusion)"')
+          [ "$workflow" = "Learn preview success" ] || { echo "::error::run $FROM_RUN is not a finished Learn preview build ($workflow)"; exit 1; }
+          gh run download "$FROM_RUN" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/learn-preview
+          cat dist/learn-preview/learn-preview.txt
+          test -s dist/learn-preview/index.html
+          test -s dist/learn-preview/plugins/learn.zip
       - uses: actions/upload-artifact@v4
         with:
           name: learn-preview

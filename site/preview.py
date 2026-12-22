@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Give the built page SolidCat's own title and link-preview tags (they come from SolidCraft's page), and the
-message that says the app has stopped (stopped.html). The service worker only keeps files with the listed hashes,
-so the changed page's hash goes into build.json and sw.js; with the old one it never installs."""
+messages that the app has stopped (stopped.html) and that this window can't keep it for offline use
+(offline-note.html). The service worker only keeps files with the listed hashes, so the changed page's hash goes
+into build.json and sw.js; with the old one it never installs."""
 import hashlib, json, pathlib, re, sys
 page = sys.argv[1]
 URL = "https://raykholo.github.io/solidcat/"
@@ -34,6 +35,9 @@ s = re.sub(r'<link\s+rel="canonical"\s+href="[^"]*"\s*/?>', f'<link rel="canonic
 if 'id = "solidcat_stopped"' not in s:
     s = s.replace("</head>", (pathlib.Path(__file__).parent / "stopped.html").read_text(encoding="utf-8") + "</head>", 1)
     assert "solidcat_stopped" in s, "the page has no </head>"
+if 'id = "solidcat_offline_note"' not in s:
+    s = s.replace("</head>", (pathlib.Path(__file__).parent / "offline-note.html").read_text(encoding="utf-8") + "</head>", 1)
+    assert "solidcat_offline_note" in s, "the page has no </head>"
 open(page, "w", encoding="utf-8").write(s)
 
 site = pathlib.Path(page).parent
