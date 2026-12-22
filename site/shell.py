@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Make the page around a built SolidCat its own: the cat's loading screen, SolidCat's icons and names, and none of
+SolidCraft's logo or icon files. Also the service worker shows a new version's page at once: SolidCraft's holds a
+launch back while it downloads an update (up to 24 s), and the tab stays blank for that long.
+
+  shell.py <built site's folder>          change it, then check it
+  shell.py --check <built site's folder>  only check it
+
+It works on finished sites, so a page fix needs no new app build. Everything it replaces must be there: when
+SolidCraft renames a file or rewrites the page, this stops the deploy instead of leaving SolidCraft's logo in.
+"""
+import hashlib, json, pathlib, re, sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+# The worker of an earlier deploy asks for build.json before it shows anything, and shows the network's page when
+# there is none. So the list has another name, and nobody waits for that worker's download one last time.
+BUILD = "solidcat-build.json"
+STOCK = re.compile(r"solidcraft-mark|io\.tangencylabs|loading-logo|(?:Loading|alt=\"|\"name\": \")\s*SolidCraft\b|SolidCraft failed to start", re.I)
+STOCK_ICONS = {  # sha256 of SolidCraft's own icon exports and mark, should a renamed copy come along
+    line.split()[0] for line in (HERE / "stock-marks.txt").read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")
+}
+
+
+def once(text, old, new, where):
+    found = text.count(old)
+    if found != 1:
+        sys.exit(f"::error::{where}: expected once, found {found} times: {old[:90]!r}")
+    return text.replace(old, new)
+
+
+def cut(text, start, end, new, where):
+    """Replace from the only `start` through the first `end` after it."""
+    if text.count(start) != 1:
+        sys.exit(f"::error::{where}: expected once, found {text.count(start)} times: {start[:90]!r}")
+    a = text.index(start)
+    b = text.find(end, a)
+    if b < 0:
+        sys.exit(f"::error::{where}: no {end!r} after {start[:90]!r}")
+    return text[:a] + new + text[b + len(end):]
+
+
+def page(site):
+    path = site / "index.html"
+    s = path.read_text(encoding="utf-8")
+    s = cut(s, '  <div id="solidcraft_loading">', "</p>\n  </div>\n", (HERE / "loading.html").read_text(encoding="utf-8"), "index.html")
+    s = cut(s, "  <script>\n    // The loading screen's numbers", "</script>\n", (HERE / "loading-progress.html").read_text(encoding="utf-8"), "index.html")
+    s, n = re.subn(r'<link rel="stylesheet" href="\./loading-[0-9a-f]+\.css"[^>]*>', '''<style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #fdf8f0; color-scheme: light dark; }
+    @media (prefers-color-scheme: dark) { html, body { background: #16162a; } }
+    #solidcraft_canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  </style>''', s)
+    if n != 1:
+        sys.exit("::error::index.html: no loading style sheet to replace")
+    if '<style id="solidcat_loading">' in s:
+        s = cut(s, '  <style id="solidcat_loading">', "</style>\n", "", "index.html")
+    s = cut(s, "  <script>\n    // The loading screen opens in the app's tone", "</script>\n", "", "index.html")
+    s = once(s, '<meta name="theme-color" content="#343840">', '<meta name="theme-color" content="#fdf8f0" media="(prefers-color-scheme: light)">\n'
+             '  <meta name="theme-color" content="#16162a" media="(prefers-color-scheme: dark)">', "index.html")
+    s = once(s, '<meta name="color-scheme" content="dark light">', '<meta name="color-scheme" content="light dark">', "index.html")
+    s = once(s, "the icons are the Linux exports of the app mark", "the icons are SolidCat's own", "index.html")
+    s = once(s, 'href="icons/32x32/io.tangencylabs.solidcraft.png"', 'href="icons/solidcat-32.png"', "index.html")
+    s = once(s, 'href="icons/256x256/io.tangencylabs.solidcraft.png"', 'href="icons/solidcat-256.png"', "index.html")
+    # The page keeps its own download of a new version too, not only the first visit's: the worker shows an update's
+    # page before the update is kept. The lock makes the worker wait for this download instead of starting another.
+    s = once(s, "      if (!navigator.serviceWorker.controller) {\n", "      {\n", "index.html")
+    s = once(s, "          keeping.push(response.then((r) => r.ok && r.url.endsWith(\".wasm\") && keepForWorker(r.clone())).catch(() => {}));\n",
+             """          const target = new URL(String(args[0] instanceof Request ? args[0].url : args[0]), location.href).href;
+          if (!target.endsWith(".wasm")) return response;
+          const kept = response.then(async (r) => {
+            if (!r.ok) return;
+            const copy = r.clone();
+            if (await caches.match(r.url)) return copy.body?.cancel();
+            await keepForWorker(copy);
+          }).catch(() => {});
+          keeping.push(navigator.locks ? navigator.locks.request(`fetching ${target}`, () => kept) : kept);
+""", "index.html")
+    s = s.replace("build.json", BUILD)
+    path.write_text(s, encoding="utf-8")
+
+
+def files(site):
+    """Rename the icons, and drop SolidCraft's logo and what the page no longer loads. Returns {old: new or None}."""
+    moved = {f"icons/{n}x{n}/io.tangencylabs.solidcraft.png": f"icons/solidcat-{n}.png" for n in (32, 256, 512)}
+    for old, new in moved.items():
+        (site / old).rename(site / new)
+        (site / old).parent.rmdir()
+    for pattern in ("solidcraft-mark.svg", "loading-logo.svg", "loading-*.css"):
+        found = list(site.glob(pattern))
+        if pattern != "loading-logo.svg" and not found:
+            sys.exit(f"::error::{pattern}: not in the site; has SolidCraft renamed it?")
+        for path in found:
+            moved[path.name] = None
+            path.unlink()
+    path = site / "manifest.webmanifest"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.update({
+        "name": "SolidCat", "short_name": "SolidCat", "background_color": "#fdf8f0", "theme_color": "#fdf8f0",
+        "icons": [{"src": f"icons/solidcat-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (32, 256, 512)],
+    })
+    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return moved
+
+
+def worker(site, moved):
+    build = json.loads((site / "build.json").read_text(encoding="utf-8"))
+    kept = []
+    for entry in build["files"]:
+        name = moved.get(entry["file"], entry["file"])
+        if name is not None:
+            data = (site / name).read_bytes()
+            kept.append({"file": name, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
+    kept.sort(key=lambda entry: entry["file"])
+    s = (site / "sw.js").read_text(encoding="utf-8")
+    s = once(s, "    await drop(name, async () => !(await whole(name)) || ((await has(name, RETIRED)) && !(await inUse()).has(name)));\n",
+             "    // SolidCat: a page can use a version that isn't kept as a whole yet.\n"
+             "    await drop(name, async () => !(await inUse()).has(name) && (!(await whole(name)) || (await has(name, RETIRED))));\n", "sw.js")
+    s = once(s, "          if (await cache.match(url(file))) return;\n",
+             "          // SolidCat: the page may be downloading this file itself, and keeps it then (index.html).\n"
+             "          await navigator.locks.request(`fetching ${url(file)}`, { mode: \"shared\" }, () => {});\n"
+             "          if (await cache.match(url(file))) return;\n", "sw.js")
+    s = cut(s, "  const download = keep(build.version, build.files);\n", "  return page ? [page, name] : [kept, CACHE];\n", """\
+  // SolidCat: show the new version's page and its loading screen at once. The page gets the files
+  // that aren't kept yet from the network, and the new worker, which the browser installs meanwhile, keeps them all.
+  const name = CACHE_PREFIX + build.version;
+  const page = await within(NAVIGATE_TIMEOUT_MS, using(name, async () => {
+    const cache = await caches.open(name);
+    let first = await cache.match(url("index.html"));
+    if (!first) {
+      const { sha256 } = build.files.find((f) => f.file === "index.html");
+      const [body, headers] = await download("index.html", sha256, "no-cache");
+      first = new Response(body, { headers });
+      await cache.put(url("index.html"), first.clone());
+    }
+    await started(event.resultingClientId, name);
+    return first;
+  }));
+  return page ? [page, name] : [kept, CACHE];
+""", "sw.js")
+    s = once(s, "const UPDATE_TIMEOUT_MS = 20000;\n", "", "sw.js")
+    s = s.replace("build.json", BUILD)
+    digest = hashlib.sha256((json.dumps(kept) + s).encode()).hexdigest()[:16]
+    version = build["version"].rsplit("-", 1)[0] + "-" + digest
+    lines = [i for i, line in enumerate(s.split("\n")) if line.startswith("/* @build */ const VERSION = ")]
+    if len(lines) != 1:
+        sys.exit("::error::sw.js: no build line")
+    rows = s.split("\n")
+    rows[lines[0]] = f"/* @build */ const VERSION = {json.dumps(version)}, FILES = {json.dumps(kept, separators=(',', ':'))};"
+    (site / "sw.js").write_text("\n".join(rows), encoding="utf-8")
+    (site / BUILD).write_text(json.dumps({"version": version, "files": kept}, separators=(",", ":")), encoding="utf-8")
+    (site / "build.json").unlink()
+    print(f"{site}: version {version}, {len(kept)} files kept")
+
+
+def check(site):
+    """SolidCraft's logo and icons are nowhere in the site, and the worker's list is true."""
+    bad = []
+    for path in sorted(p for p in site.rglob("*") if p.is_file()):
+        name = path.relative_to(site).as_posix()
+        if name.startswith("learn-preview/"):
+            continue  # a site of its own, checked by itself
+        if STOCK.search(name):
+            bad.append(f"{name}: a file of SolidCraft's")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() in STOCK_ICONS:
+            bad.append(f"{name}: SolidCraft's logo or icon")
+        if path.suffix in {".html", ".js", ".css", ".svg", ".webmanifest", ".json", ".txt"}:
+            for number, line in enumerate(data.decode("utf-8", "replace").split("\n"), 1):
+                hit = STOCK.search(line) if len(line) < 20000 or name == BUILD else None
+                if hit:
+                    bad.append(f"{name}:{number}: {hit.group(0)}")
+    build = json.loads((site / BUILD).read_text(encoding="utf-8"))
+    for entry in build["files"]:
+        path = site / entry["file"]
+        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
+            bad.append(f"{entry['file']}: not the file {BUILD} lists")
+    if json.dumps(build["version"]) not in (site / "sw.js").read_text(encoding="utf-8"):
+        bad.append("sw.js: another version than " + BUILD)
+    if 'id="solidcat_nap"' not in (site / "index.html").read_text(encoding="utf-8"):
+        bad.append("index.html: no cat on the loading screen")
+    for line in bad:
+        print(f"::error::{line}")
+    if bad:
+        sys.exit(1)
+    print(f"{site}: SolidCat's own page, nothing of SolidCraft's logo")
+
+
+def main():
+    only_check = sys.argv[1:2] == ["--check"]
+    site = pathlib.Path(sys.argv[2 if only_check else 1])
+    if not only_check:
+        if (site / BUILD).exists():
+            print(f"{site}: has SolidCat's page already")
+        else:
+            page(site)
+            worker(site, files(site))
+    check(site)
+
+
+main()

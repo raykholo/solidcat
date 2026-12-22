@@ -157,6 +157,13 @@ jobs:
           cat dist/learn-preview/learn-preview.txt
           test -s dist/learn-preview/index.html
           test -s dist/learn-preview/plugins/learn.zip
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: site-repo
+      # SolidCat's loading screen, icons, and names, on a finished build too. It stops the deploy when anything of
+      # SolidCraft's logo is left.
+      - name: SolidCat's own page
+        run: python3 site-repo/site/shell.py dist/learn-preview
       - uses: actions/upload-artifact@v4
         with:
           name: learn-preview
@@ -177,6 +184,7 @@ jobs:
           run=$site
           echo "the live site is from run $run"
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n site-live -D dist/site
+          python3 site-repo/site/shell.py dist/site
           rm -rf dist/site/learn-preview
           cp -r dist/learn-preview dist/site/learn-preview
       - uses: actions/configure-pages@v5
