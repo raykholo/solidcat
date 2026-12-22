@@ -167,7 +167,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow pages.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          # A scheduled run with no new release succeeds without a site, so take the newest run that has one.
+          site=
+          for run in $(gh run list -R "$GITHUB_REPOSITORY" --workflow pages.yml --branch main --status success --limit 20 --json databaseId -q '.[].databaseId'); do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" -q '[.artifacts[] | select(.name == "site-live" and (.expired | not))] | length')
+            if [ "$count" -gt 0 ]; then site=$run; break; fi
+          done
+          [ -n "$site" ] || { echo "::error::No recent Pages run has the live site"; exit 1; }
+          run=$site
+          echo "the live site is from run $run"
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n site-live -D dist/site
           rm -rf dist/site/learn-preview
           cp -r dist/learn-preview dist/site/learn-preview
