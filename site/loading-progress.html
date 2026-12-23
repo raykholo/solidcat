@@ -11,7 +11,8 @@
       const draw = () => {
         drawn = false;
         if (!text.isConnected || failed) return;
-        const known = total > 0 && size <= total, share = known ? size / total : 0;
+        // Before the first byte only the unpacked size is known, which isn't what comes over the line.
+        const known = total > 0 && size <= total && (wire > 0 || size > 0), share = known ? size / total : 0;
         bar.classList.toggle("starting", done || kept);
         bar.classList.toggle("unknown", !known && !done && !kept);
         if (done || kept) bar.removeAttribute("aria-valuenow");

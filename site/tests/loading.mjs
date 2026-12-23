@@ -20,6 +20,8 @@ const server = http.createServer(async (request, response) => {
   const isPacked = name.endsWith(".br");
   if (!fs.existsSync(file) || !fs.statSync(file).isFile() || (isPacked && damage === "missing")) return response.writeHead(404).end();
   const size = fs.statSync(file).size;
+  // The host takes a moment to answer; what the page says in that time counts too.
+  if (isPacked) await new Promise((resolve) => setTimeout(resolve, 600));
   response.writeHead(200, { "Content-Type": TYPES[path.extname(name)] || "application/octet-stream", "Content-Length": size, "Cache-Control": "max-age=1" });
   const started = Date.now();
   let sent = 0;
@@ -88,6 +90,9 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 let page = await fresh(), seen = await visit(page, "loading.png");
 expect("first visit: the cat is there within 3 s", seen.cat !== null && seen.cat < 3000, seen);
 expect("first visit: the numbers are the packed size", seen.texts.some((text) => text.endsWith(` of ${Math.round(packed / 1e6)} MB`)), seen);
+const counted = seen.texts.map((text) => Number(/^Loading (\d+) of /.exec(text)?.[1] ?? NaN)), numbers = counted.filter((n) => !Number.isNaN(n));
+expect("first visit: the numbers count up to the end", numbers.length > 5 && numbers.at(-1) > (packed / 1e6) * 0.9 && !seen.texts.slice(1, -2).includes("Loading\u2026"), seen.texts);
+expect("first visit: no other size is shown", seen.texts.every((text) => !/ of \d+ MB$/.test(text) || text.endsWith(` of ${Math.round(packed / 1e6)} MB`)), seen);
 expect("first visit: the app starts", seen.shown !== null, seen);
 expect("first visit: the service worker keeps the app", await kept(page));
 expect("first visit: one packed download, no plain one", times(`${app}.br`) === 1 && times(app) === 0, asked);

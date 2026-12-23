@@ -219,7 +219,7 @@ def refresh(site):
         ("  <script>\n    // SolidCat's download, packed", "</script>\n", "unpack-page.html"),
     ):
         if start in s:
-            s = cut(s, start, end, (HERE / name).read_text(encoding="utf-8"), "index.html")
+            s = cut(s, start, end, (HERE / name).read_text(encoding="utf-8").replace("build.json", BUILD), "index.html")
         elif name != "unpack-page.html":  # packed() adds that one
             sys.exit(f"::error::index.html: nothing of {name} to refresh")
     changed = s != old
@@ -265,6 +265,8 @@ def check(site):
             bad.append(f"{entry['file']}: not the file {BUILD} lists")
     if json.dumps(build["version"]) not in (site / "sw.js").read_text(encoding="utf-8"):
         bad.append("sw.js: another version than " + BUILD)
+    if re.search(r"(?<!solidcat-)build\.json", (site / "index.html").read_text(encoding="utf-8")):
+        bad.append(f"index.html: asks for build.json, which is {BUILD} here")
     if 'id="solidcat_nap"' not in (site / "index.html").read_text(encoding="utf-8"):
         bad.append("index.html: no cat on the loading screen")
     for name in ("unpack.js", "unpack.wasm", only_app(site).name + ".br"):
