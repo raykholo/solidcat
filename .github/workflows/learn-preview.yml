@@ -73,7 +73,7 @@ jobs:
               sys.exit(f"::error::Learn {manifest['version']} needs a folder ({', '.join(folders)}), so it can't be installed in a browser")
           print("Learn", manifest["version"], "installs without a folder")
           PYTHON
-          python3 - "$tag" <<'PYTHON'
+          python3 - "$tag" "$(sha256sum "$RUNNER_TEMP/learn/learn.zip" | cut -d' ' -f1)" <<'PYTHON'
           import json
           import sys
           from pathlib import Path
@@ -88,6 +88,9 @@ jobs:
               entry["url"] = prefix + sys.argv[1]
               # Relative URLs pass valid_web_url and resolve beneath /solidcat/learn-preview/.
               entry["web_url"] = "plugins/learn.zip"
+              # The app opens this one package without the install question. Older branches refuse the field.
+              if "sha256" in entry:
+                  entry["sha256"] = sys.argv[2]
           path.write_text(json.dumps(entries, indent=2) + "\n")
           PYTHON
           echo "LEARN_TAG=$tag" >> "$GITHUB_ENV"
@@ -157,6 +160,12 @@ jobs:
           cat dist/learn-preview/learn-preview.txt
           test -s dist/learn-preview/index.html
           test -s dist/learn-preview/plugins/learn.zip
+      # The app trusts Learn's package by this checksum, so another Learn needs no new app build.
+      - name: The checksum of Learn's package, beside it
+        run: |
+          cd dist/learn-preview/plugins
+          sha256sum learn.zip | tee learn.sha256
+          sha256sum -c learn.sha256
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: site-repo
