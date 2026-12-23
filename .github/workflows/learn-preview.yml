@@ -114,6 +114,16 @@ jobs:
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
+          # wasm-bindgen needs more memory than the runner has. Compressed in memory first: most of it never reaches the disk.
+          z=/sys/module/zswap/parameters
+          if [ -d $z ]; then
+            echo zstd | sudo tee $z/compressor || true
+            echo 40 | sudo tee $z/max_pool_percent
+            echo Y | sudo tee $z/enabled
+            grep -H . $z/*
+          else
+            echo "::warning::This runner has no compressed swap; the build takes about half an hour longer."
+          fi
           free -h
       - name: Install trunk
         if: ${{ !inputs.from_run }}
@@ -133,9 +143,10 @@ jobs:
           features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["solidcat"]+[f for f in d if f!="usage-stats"]+(["plugins"] if "plugins" not in d else [])))')
           echo "features: $features"
           sudo -E env PATH="$PATH" HOME="$HOME" \
-            systemd-run --scope --quiet -p MemoryHigh=12500M -p MemoryMax=13G -- \
+            systemd-run --scope --quiet -p MemoryMax=14500M -- \
             setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
             nice -n 5 /usr/bin/time -v trunk --config Trunk.solidcat.toml build --release --no-default-features --features "$features" --dist ../../dist/learn-preview --public-url ./
+          grep -E 'zswp|pswp|zswap' /proc/vmstat || true
           if grep -rl 'metrics.solidcraft' ../../dist/learn-preview; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
           mkdir -p ../../dist/learn-preview/plugins
           cp "$RUNNER_TEMP/learn/learn.zip" ../../dist/learn-preview/plugins/learn.zip
