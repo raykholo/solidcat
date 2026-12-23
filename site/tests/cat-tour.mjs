@@ -20,7 +20,7 @@ console.log('fur before',names.map((n,i)=>n+' '+base[i]).join(', '));
 const seen={};let n=0;const t0=Date.now();
 const look=async phase=>{const s=await p.screenshot();const f=await fur(s,Object.values(boxes));const t=((Date.now()-t0)/1000).toFixed(1);
  names.forEach((name,i)=>{if(name!=='view'&&f[i]-base[i]>150&&!seen[name]){seen[name]=+t;fs.writeFileSync(`${out}/seen-${name.replace(' ','-')}.png`,s);console.log(`${name} at ${t} s (${f[i]-base[i]} px)`)}});
- const all=f[names.indexOf('view')]-base[names.indexOf('view')];
+ const all=f[names.indexOf('view')];// nothing else in the view is orange, and the reference picture has the cat in it
  if(seen.part&&!seen.hole){fs.writeFileSync(`${out}/jump-${String(n).padStart(3,'0')}.png`,s);if(all<40){seen.hole=+t;console.log(`gone into a hole at ${t} s`)}}
  if(n++%4===0)fs.writeFileSync(`${out}/${String(n).padStart(3,'0')}-${phase}.png`,s)};
 for(let i=0;i<20;i++){await p.mouse.move(1100-i*48,600+i*11);await p.waitForTimeout(40)}
