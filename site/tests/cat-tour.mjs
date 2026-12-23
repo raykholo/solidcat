@@ -15,7 +15,8 @@ await p.mouse.click(1147,755);await p.waitForTimeout(1200);// the helper's "Not 
 const fur=async(png,boxes)=>eye.evaluate(async([d,boxes])=>{const i=new Image();i.src='data:image/png;base64,'+d;await i.decode();const c=new OffscreenCanvas(i.width,i.height),g=c.getContext('2d',{willReadFrequently:true});g.drawImage(i,0,0);
  return boxes.map(([x0,y0,x1,y1])=>{const a=g.getImageData(x0,y0,x1-x0,y1-y0).data;let n=0;for(let k=0;k<a.length;k+=4)if(a[k]>200&&a[k+1]>90&&a[k+1]<165&&a[k+2]<90)n++;return n})},[png.toString('base64'),boxes]);
 const boxes={left:[20,770,500,845],toolbar:[500,745,900,845],'right wall':[1290,320,1398,700],'left wall':[2,570,90,745],part:[540,340,1130,740]};const names=Object.keys(boxes);
-const base=await fur(await p.screenshot(),Object.values(boxes));console.log('fur before',names.map((n,i)=>n+' '+base[i]).join(', '));
+let base;for(let i=0;i<40;i++){base=await fur(await p.screenshot(),Object.values(boxes));if(base[0]+base[3]<1000)break;await p.waitForTimeout(500)}// the loading screen is orange too
+console.log('fur before',names.map((n,i)=>n+' '+base[i]).join(', '));
 const seen={};let n=0;const t0=Date.now();
 const look=async phase=>{const s=await p.screenshot();const f=await fur(s,Object.values(boxes));const t=((Date.now()-t0)/1000).toFixed(1);
  names.forEach((name,i)=>{if(f[i]-base[i]>150&&!seen[name]){seen[name]=+t;fs.writeFileSync(`${out}/seen-${name.replace(' ','-')}.png`,s);console.log(`${name} at ${t} s (${f[i]-base[i]} px)`)}});
