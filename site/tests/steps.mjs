@@ -2,6 +2,7 @@
 //   node steps.mjs <built site's folder> [repeats, default 5]
 // Prints one JSON line of medians in milliseconds. A step's time is all of the page's tasks from the command to the
 // second frame after its answer. CHROME=<path> uses another browser, ARGS adds arguments for it.
+// CDP=<http address> takes a browser that is already running with remote debugging on, instead of starting one.
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -18,7 +19,8 @@ const server = http.createServer((request, response) => {
 }).listen(0, "127.0.0.1");
 await new Promise((resolve) => server.once("listening", resolve));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "solidcat-steps-"));
-const context = await chromium.launchPersistentContext(profile, {
+const running = process.env.CDP && (await chromium.connectOverCDP(process.env.CDP));
+const context = running ? running.contexts()[0] : await chromium.launchPersistentContext(profile, {
   executablePath: process.env.CHROME || undefined, viewport: { width: 1366, height: 768 }, args: (process.env.ARGS || "").split(" ").filter(Boolean),
 });
 const page = await context.newPage();
@@ -79,6 +81,8 @@ for (let round = 0; round < 3; round++) {
 const median = (list) => list.slice().sort((a, b) => a - b)[Math.floor(list.length / 2)];
 console.log(JSON.stringify({ ms: Object.fromEntries(Object.entries(times).map(([k, v]) => [k, Math.round(median(v))])), all: Object.fromEntries(Object.entries(times).map(([k, v]) => [k, v.map(Math.round)])), load: os.loadavg()[0].toFixed(1) }));
 await page.screenshot({ path: path.join(os.tmpdir(), "solidcat-steps.png") });
-await context.close();
+if (running) await page.close();
+else await context.close();
 server.close();
 fs.rmSync(profile, { recursive: true, force: true });
+process.exit(0);
