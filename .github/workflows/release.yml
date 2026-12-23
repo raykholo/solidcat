@@ -114,6 +114,13 @@ jobs:
             chmod +x "$appimage"
             APPIMAGE_EXTRACT_AND_RUN=1 "$appimage" --version
           done
+      # Nothing of SolidCraft's logo or icons in the finished package (0.1.0 had its file type icons).
+      - name: None of SolidCraft's marks in the package
+        working-directory: solidcraft
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked" && appimage=$(realpath dist/release/*.AppImage)
+          (cd "$RUNNER_TEMP/unpacked" && "$appimage" --appimage-extract > /dev/null)
+          python3 scripts/solidcat-no-sc-marks.py "$RUNNER_TEMP/unpacked"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-x86_64
@@ -180,6 +187,11 @@ jobs:
           if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path $binary))).Contains('metrics.solidcraft')) {
             throw "The binary contains SolidCraft's usage statistics endpoint"
           }
+      # Nothing of SolidCraft's logo or icons in the finished package (0.1.0 had its file type icons).
+      - name: None of SolidCraft's marks in the package
+        shell: bash
+        working-directory: solidcraft
+        run: python scripts/solidcat-no-sc-marks.py dist/release/*-portable.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-windows-x64
@@ -235,6 +247,16 @@ jobs:
             status=$?
             [ "$status" -eq 1 ] || exit "$status"
           fi
+      # Nothing of SolidCraft's logo or icons in the finished package (0.1.0 had its file type icons).
+      - name: None of SolidCraft's marks in the package
+        working-directory: solidcraft
+        run: |
+          disk="$RUNNER_TEMP/disk" && mkdir -p "$disk" "$RUNNER_TEMP/unpacked"
+          hdiutil attach dist/release/*.dmg -nobrowse -readonly -mountpoint "$disk" < <(yes)
+          # The disk image's hidden background and volume icon count too.
+          ditto "$disk" "$RUNNER_TEMP/unpacked"
+          hdiutil detach "$disk"
+          python3 scripts/solidcat-no-sc-marks.py "$RUNNER_TEMP/unpacked"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-macos-arm64
