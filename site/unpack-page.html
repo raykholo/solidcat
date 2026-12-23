@@ -1,0 +1,41 @@
+  <script>
+    // SolidCat's download, packed with Brotli (unpack.js): a third less over the line than the host's own gzip. A
+    // worker downloads and unpacks it, so the cat keeps moving. A copy that is kept already is used as it is, and
+    // when the packed file can't be had, the plain one is loaded. This comes before every other script that uses fetch.
+    (() => {
+      const plain = window.fetch, here = new URL("./", location.href).href, FAILED = "solidcat-plain-download";
+      const failedBefore = () => { try { return sessionStorage.getItem(FAILED) === "1"; } catch { return false; } };
+      const unpacked = (url) => new Promise((resolve, reject) => {
+        const worker = new Worker("unpack.js");
+        let out = null;
+        const fail = (why) => {
+          worker.terminate();
+          if (!out) return reject(new Error(why));
+          // It broke halfway: the next try takes the plain file.
+          try { sessionStorage.setItem(FAILED, "1"); } catch {}
+          out.error(new Error(why));
+        };
+        worker.onerror = (e) => { e.preventDefault(); fail(e.message || "unpack.js didn't start"); };
+        worker.onmessage = ({ data }) => {
+          if (data.error) return fail(data.error);
+          if (data.bytes) return out.enqueue(data.bytes);
+          if (data.done) { out.close(); return worker.terminate(); }
+          if (out) return;
+          const body = new ReadableStream({ start(controller) { out = controller; }, cancel() { worker.terminate(); } });
+          const headers = { "Content-Type": "application/wasm" };
+          if (data.total > 0) headers["Content-Length"] = String(data.total);
+          resolve(new Response(body, { headers }));
+        };
+        worker.postMessage(url);
+      });
+      window.fetch = async (...args) => {
+        const url = new URL(String(args[0] instanceof Request ? args[0].url : args[0]), here).href;
+        if (!url.startsWith(here) || !url.endsWith("_bg.wasm")) return plain(...args);
+        // The file is named after its contents, so an earlier version's copy is as good.
+        const kept = window.caches && (await caches.match(url).catch(() => null));
+        if (kept) return kept;
+        if (failedBefore()) return plain(...args);
+        return unpacked(url).catch((error) => { console.warn(`SolidCat takes the plain download: ${error.message}`); return plain(...args); });
+      };
+    })();
+  </script>

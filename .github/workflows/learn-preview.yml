@@ -160,6 +160,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: site-repo
+      # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.
+      # Quality 11 takes 10 to 20 minutes, so the result is kept under the app's own checksum.
+      - name: The app's checksum
+        id: preview-app
+        run: echo "sum=$(cat dist/learn-preview/*_bg.wasm | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: dist/learn-preview/*_bg.wasm.br
+          key: packed-${{ steps.preview-app.outputs.sum }}
+      - name: Pack the app
+        timeout-minutes: 60
+        run: node site-repo/site/pack.mjs dist/learn-preview
       # SolidCat's loading screen, icons, and names, on a finished build too. It stops the deploy when anything of
       # SolidCraft's logo is left.
       - name: SolidCat's own page
@@ -184,6 +196,7 @@ jobs:
           run=$site
           echo "the live site is from run $run"
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n site-live -D dist/site
+          node site-repo/site/pack.mjs dist/site
           python3 site-repo/site/shell.py dist/site
           rm -rf dist/site/learn-preview
           cp -r dist/learn-preview dist/site/learn-preview
