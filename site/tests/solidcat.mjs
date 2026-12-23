@@ -5,6 +5,7 @@ import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import { openBowl } from './bowl.mjs';
 import { interactiveCat } from './solidcat-cat.mjs';
 import { appScenes, WEBGPU_ARGS } from './solidcat-scenes.mjs';
 
@@ -168,8 +169,7 @@ async function freshColors(colorScheme) {
     const live = watchTraps(page);
     await live(navigateUntilUp(page, `fresh ${mode}`));
     await page.mouse.move(1590, 890);
-    // SolidCat opens the cat food bowl at start: keep that view as evidence, then go to the
-    // start page through its home button to sample the surfaces and the primary button.
+    // Keep the first view as evidence. When it isn't the start page, go there through the home button to sample the surfaces and the primary button.
     await page.screenshot({ path: resolve(directory, `solidcat-fresh-${mode}-design.png`), animations: 'disabled' });
     const startHandles = await page.evaluate(() => window.solidcraft.request('ui.handles', {}));
     const startList = typeof startHandles === 'string' ? JSON.parse(startHandles) : startHandles;
@@ -400,6 +400,7 @@ async function session(locale, catOnly = false) {
           throw new Error(`${error.message}; frames: ${await frameState()}`);
         }
       };
+      await openBowl(page, boundedCall);
       await appScenes({ page, call: boundedCall, directory, catLines, url, frameState });
       console.log(`${locale} WebGPU: interactive cat`);
       await interactiveCat({ page, call, click, directory });

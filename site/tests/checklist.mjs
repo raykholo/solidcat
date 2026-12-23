@@ -11,6 +11,7 @@
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { openBowl } from './bowl.mjs';
 
 const [url, directory] = process.argv.slice(2);
 if (!url || !directory) throw new Error('usage: node checklist.mjs <url> <evidence directory>');
@@ -78,10 +79,11 @@ try {
       continue;
     }
     check(errors.length === 0, 'light: the page loads without errors', errors.slice(0, 2).join(' | '));
+    await openBowl(page, call);
     const handles = await call('ui.handles', {});
     const has = re => handles.some(h => re.test(name(h)));
-    // Post 4: the cat food bowl at start, the Cat Tree navigator, and the Cat tab.
-    check(has(/^row:Cat food bowl$/), 'opens on the cat food bowl');
+    // Post 4: the cat food bowl (on the start page since 0.69), the Cat Tree navigator, and the Cat tab.
+    check(has(/^row:Cat food bowl$/), 'the cat food bowl opens');
     check(has(/^cat_tree:/), 'the Cat Tree turns the view');
     check(['purrcy', 'pet', 'feed'].every(k => has(new RegExp(`^ribbon:cat:${k}$`))), 'the Cat tab has Purrcy, Pet, and Feed');
     // Purrcy's message: beside a cat that rests in the corner, else the normal toast (it has the close button).
