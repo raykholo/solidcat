@@ -86,7 +86,8 @@ def files(site):
         (site / old).parent.rmdir()
     for pattern in ("solidcraft-mark.svg", "loading-logo.svg", "loading-*.css"):
         found = list(site.glob(pattern))
-        if pattern != "loading-logo.svg" and not found:
+        # The app's own build script may have replaced or dropped the two logos already; the check at the end finds any left.
+        if pattern == "loading-*.css" and not found:
             sys.exit(f"::error::{pattern}: not in the site; has SolidCraft renamed it?")
         for path in found:
             moved[path.name] = None
@@ -118,7 +119,9 @@ def worker(site, moved):
              "          // SolidCat: the page may be downloading this file itself, and keeps it then (index.html).\n"
              "          await navigator.locks.request(`fetching ${url(file)}`, { mode: \"shared\" }, () => {});\n"
              "          if (await cache.match(url(file))) return;\n", "sw.js")
-    s = cut(s, "  const download = keep(build.version, build.files);\n", "  return page ? [page, name] : [kept, CACHE];\n", """\
+    # From the version with language files on, the worker keeps the one in use as well.
+    languages = "" if "keep(build.version, build.files);" in s else ", build.languages"
+    s = cut(s, f"  const download = keep(build.version, build.files{languages});\n", "  return page ? [page, name] : [kept, CACHE];\n", """\
   // SolidCat: show the new version's page and its loading screen at once. The page gets the files
   // that aren't kept yet from the network, and the new worker, which the browser installs meanwhile, keeps them all.
   const name = CACHE_PREFIX + build.version;
@@ -150,9 +153,13 @@ def stamp(site, version, kept, s):
     if len(lines) != 1:
         sys.exit("::error::sw.js: no build line")
     rows = s.split("\n")
-    rows[lines[0]] = f"/* @build */ const VERSION = {json.dumps(version)}, FILES = {json.dumps(kept, separators=(',', ':'))};"
+    # The languages beside the page (id, file, and hash of each), in versions that have them.
+    languages = re.search(r", LANGUAGES = (\[.*\]);$", rows[lines[0]])
+    also = f", LANGUAGES = {languages[1]}" if languages else ""
+    rows[lines[0]] = f"/* @build */ const VERSION = {json.dumps(version)}, FILES = {json.dumps(kept, separators=(',', ':'))}{also};"
     (site / "sw.js").write_text("\n".join(rows), encoding="utf-8")
-    (site / BUILD).write_text(json.dumps({"version": version, "files": kept}, separators=(",", ":")), encoding="utf-8")
+    build = {"version": version, "files": kept, **({"languages": json.loads(languages[1])} if languages else {})}
+    (site / BUILD).write_text(json.dumps(build, separators=(",", ":")), encoding="utf-8")
     print(f"{site}: version {version}, {len(kept)} files kept")
 
 
@@ -259,7 +266,9 @@ def check(site):
                 if hit:
                     bad.append(f"{name}:{number}: {hit.group(0)}")
     build = json.loads((site / BUILD).read_text(encoding="utf-8"))
-    for entry in build["files"]:
+    if len(build.get("languages", [])) != len(list((site / "languages").glob("*"))):
+        bad.append(f"languages: {BUILD} doesn't list every language file")
+    for entry in [*build["files"], *build.get("languages", [])]:
         path = site / entry["file"]
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
             bad.append(f"{entry['file']}: not the file {BUILD} lists")

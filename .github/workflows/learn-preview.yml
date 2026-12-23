@@ -73,7 +73,7 @@ jobs:
               sys.exit(f"::error::Learn {manifest['version']} needs a folder ({', '.join(folders)}), so it can't be installed in a browser")
           print("Learn", manifest["version"], "installs without a folder")
           PYTHON
-          python3 - "$tag" <<'PYTHON'
+          python3 - "$tag" "$(sha256sum "$RUNNER_TEMP/learn/learn.zip" | cut -d' ' -f1)" <<'PYTHON'
           import json
           import sys
           from pathlib import Path
@@ -88,6 +88,9 @@ jobs:
               entry["url"] = prefix + sys.argv[1]
               # Relative URLs pass valid_web_url and resolve beneath /solidcat/learn-preview/.
               entry["web_url"] = "plugins/learn.zip"
+              # The app opens this one package without the install question. Older branches refuse the field.
+              if "sha256" in entry:
+                  entry["sha256"] = sys.argv[2]
           path.write_text(json.dumps(entries, indent=2) + "\n")
           PYTHON
           echo "LEARN_TAG=$tag" >> "$GITHUB_ENV"
@@ -111,6 +114,16 @@ jobs:
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
+          # wasm-bindgen needs more memory than the runner has. Compressed in memory first: most of it never reaches the disk.
+          z=/sys/module/zswap/parameters
+          if [ -d $z ]; then
+            echo zstd | sudo tee $z/compressor || true
+            echo 40 | sudo tee $z/max_pool_percent
+            echo Y | sudo tee $z/enabled
+            grep -H . $z/*
+          else
+            echo "::warning::This runner has no compressed swap; the build takes about half an hour longer."
+          fi
           free -h
       - name: Install trunk
         if: ${{ !inputs.from_run }}
@@ -118,6 +131,20 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # Trunk fetches these only after half an hour of compiling, and gives up when one download fails. With the
+      # same versions on the PATH it fetches nothing.
+      - name: The build's tools, before the compile
+        if: ${{ !inputs.from_run }}
+        run: |
+          bindgen=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          [ "$bindgen" = 0.2.129 ] || { echo "::error::Cargo.lock has wasm-bindgen $bindgen: update the version and checksum in this step"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP/tools"
+          get() { curl -fsSL --retry 8 --retry-all-errors --connect-timeout 20 -o "$2" "$1" && echo "$3  $2" | sha256sum -c && tar -xzf "$2"; }
+          get https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl.tar.gz bindgen.tar.gz 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
+          get https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz binaryen.tar.gz e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
+          for bin in "$PWD/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl" "$PWD/binaryen-version_123/bin"; do echo "$bin" >> "$GITHUB_PATH"; done
+          wasm-bindgen-0.2.129-x86_64-unknown-linux-musl/wasm-bindgen --version
+          binaryen-version_123/bin/wasm-opt --version
       - name: Build the web app with SolidCat and plugins on
         if: ${{ !inputs.from_run }}
         # wasm-bindgen alone has taken two hours here: the preview is larger than the live site build.
@@ -130,9 +157,10 @@ jobs:
           features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["solidcat"]+[f for f in d if f!="usage-stats"]+(["plugins"] if "plugins" not in d else [])))')
           echo "features: $features"
           sudo -E env PATH="$PATH" HOME="$HOME" \
-            systemd-run --scope --quiet -p MemoryHigh=12500M -p MemoryMax=13G -- \
+            systemd-run --scope --quiet -p MemoryMax=14500M -- \
             setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
             nice -n 5 /usr/bin/time -v trunk --config Trunk.solidcat.toml build --release --no-default-features --features "$features" --dist ../../dist/learn-preview --public-url ./
+          grep -E 'zswp|pswp|zswap' /proc/vmstat || true
           if grep -rl 'metrics.solidcraft' ../../dist/learn-preview; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
           mkdir -p ../../dist/learn-preview/plugins
           cp "$RUNNER_TEMP/learn/learn.zip" ../../dist/learn-preview/plugins/learn.zip
@@ -157,6 +185,12 @@ jobs:
           cat dist/learn-preview/learn-preview.txt
           test -s dist/learn-preview/index.html
           test -s dist/learn-preview/plugins/learn.zip
+      # The app trusts Learn's package by this checksum, so another Learn needs no new app build.
+      - name: The checksum of Learn's package, beside it
+        run: |
+          cd dist/learn-preview/plugins
+          sha256sum learn.zip | tee learn.sha256
+          sha256sum -c learn.sha256
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: site-repo
