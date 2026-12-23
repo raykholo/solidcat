@@ -264,20 +264,17 @@ jobs:
           cp site-repo/site/og.png dist/web/og.png
           python3 site-repo/site/preview.py dist/web/index.html
       # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.
-      # Quality 11 takes 10 to 20 minutes, so the result is kept under the app's own checksum.
-      - name: The app's checksum
-        if: steps.release.outputs.skip != 'true'
-        id: app
-        run: echo "sum=$(cat dist/web/*_bg.wasm | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      # That takes 10 to 20 minutes per app, so the packed files are kept from run to run.
       - uses: actions/cache@v4
         if: steps.release.outputs.skip != 'true'
         with:
-          path: dist/web/*_bg.wasm.br
-          key: packed-${{ steps.app.outputs.sum }}
+          path: packed-apps
+          key: packed-apps-${{ github.run_id }}
+          restore-keys: packed-apps-
       - name: Pack the app
         if: steps.release.outputs.skip != 'true'
         timeout-minutes: 60
-        run: node site-repo/site/pack.mjs dist/web
+        run: node site-repo/site/pack.mjs dist/web packed-apps
       # SolidCat's loading screen, icons, and names. It stops the build when anything of SolidCraft's logo is left.
       - name: SolidCat's own page
         if: steps.release.outputs.skip != 'true'
@@ -356,7 +353,7 @@ jobs:
           run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow learn-preview.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
           if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/web/learn-preview; then
             echo "kept the Learn preview from run $run"
-            node site-repo/site/pack.mjs dist/web/learn-preview
+            node site-repo/site/pack.mjs dist/web/learn-preview packed-apps
             python3 site-repo/site/shell.py dist/web/learn-preview
           else
             echo "no Learn preview to keep"
