@@ -131,6 +131,20 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # Trunk fetches these only after half an hour of compiling, and gives up when one download fails. With the
+      # same versions on the PATH it fetches nothing.
+      - name: The build's tools, before the compile
+        if: ${{ !inputs.from_run }}
+        run: |
+          bindgen=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          [ "$bindgen" = 0.2.129 ] || { echo "::error::Cargo.lock has wasm-bindgen $bindgen: update the version and checksum in this step"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP/tools"
+          get() { curl -fsSL --retry 8 --retry-all-errors --connect-timeout 20 -o "$2" "$1" && echo "$3  $2" | sha256sum -c && tar -xzf "$2"; }
+          get https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl.tar.gz bindgen.tar.gz 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
+          get https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz binaryen.tar.gz e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
+          for bin in "$PWD/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl" "$PWD/binaryen-version_123/bin"; do echo "$bin" >> "$GITHUB_PATH"; done
+          wasm-bindgen-0.2.129-x86_64-unknown-linux-musl/wasm-bindgen --version
+          binaryen-version_123/bin/wasm-opt --version
       - name: Build the web app with SolidCat and plugins on
         if: ${{ !inputs.from_run }}
         # wasm-bindgen alone has taken two hours here: the preview is larger than the live site build.
