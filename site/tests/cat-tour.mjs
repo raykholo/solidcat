@@ -1,5 +1,5 @@
 // cat-tour.mjs <page address> <out folder>: in a fresh profile, with the bolted flange sample open, the cat must follow the pointer over the
-// toolbar to the left half, and then, with the pointer at rest, climb a wall and jump into a hole of the part, each within a set time.
+// toolbar to the left half, and then, with the pointer at rest, climb a wall, and jump into a hole of the part, each within a set time.
 // Looks at pictures of the page only: the cat's orange fur in places where nothing else is orange. Exit 1 if a place wasn't reached.
 import { chromium } from '@playwright/test';import fs from 'node:fs';
 const [,,url,out]=process.argv;fs.mkdirSync(out,{recursive:true});
