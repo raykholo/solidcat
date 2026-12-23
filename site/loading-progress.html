@@ -17,7 +17,7 @@
         if (done || kept) bar.removeAttribute("aria-valuenow");
         else bar.setAttribute("aria-valuenow", String(Math.floor(share * 100)));
         bar.firstElementChild.style.transform = done || kept || !known ? "" : `translateX(${share * 100 - 100}%)`;
-        text.textContent = done || kept ? "Starting\u2026" : known ? `Loading ${mb(share * (wire || total))} of ${mb(wire || total)} MB` : "Loading\u2026";
+        text.textContent = done && !kept ? "Setting up the graphics. The first time, this takes up to 20 seconds." : done || kept ? "Starting\u2026" : known ? `Loading ${mb(share * (wire || total))} of ${mb(wire || total)} MB` : "Loading\u2026";
       };
       const show = () => { if (!drawn) { drawn = true; requestAnimationFrame(draw); } };
       window.fetch = (...args) => {

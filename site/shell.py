@@ -180,11 +180,7 @@ def packed(site):
     s = once(s, "if (await caches.match(r.url)) return", "if (await caches.match(target)) return", "index.html")
     s = once(s, "await keepForWorker(copy);", "await keepForWorker(copy, target);", "index.html")
     path.write_text(s, encoding="utf-8")
-    build = json.loads((site / BUILD).read_text(encoding="utf-8"))
-    for entry in build["files"]:
-        if entry["file"] == "index.html":
-            data = path.read_bytes()
-            entry.update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+    build = listed(site)
     s = (site / "sw.js").read_text(encoding="utf-8")
     s = once(s, 'const RETIRE = VERSION === "dev";\n', 'const RETIRE = VERSION === "dev";\nif (!RETIRE) importScripts("unpack.js"); // SolidCat: solidcatUnpack\n', "sw.js")
     s = once(s, "async function download(file, sha256, mode, signal) {\n", """\
@@ -201,6 +197,41 @@ async function download(file, sha256, mode, signal) {
   }
 """, "sw.js")
     stamp(site, build["version"], build["files"], s)
+
+
+def listed(site):
+    """The list of kept files, with the page as it is now."""
+    build = json.loads((site / BUILD).read_text(encoding="utf-8"))
+    data = (site / "index.html").read_bytes()
+    for entry in build["files"]:
+        if entry["file"] == "index.html":
+            entry.update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+    return build
+
+
+def refresh(site):
+    """Give a page that shell.py made earlier today's loading screen and scripts."""
+    path = site / "index.html"
+    old = s = path.read_text(encoding="utf-8")
+    for start, end, name in (
+        ("  <!-- SolidCat's loading screen: everything", "</p>\n  </div>\n", "loading.html"),
+        ("  <script>\n    // SolidCat's loading numbers", "</script>\n", "loading-progress.html"),
+        ("  <script>\n    // SolidCat's download, packed", "</script>\n", "unpack-page.html"),
+    ):
+        if start in s:
+            s = cut(s, start, end, (HERE / name).read_text(encoding="utf-8"), "index.html")
+        elif name != "unpack-page.html":  # packed() adds that one
+            sys.exit(f"::error::index.html: nothing of {name} to refresh")
+    changed = s != old
+    for name in ("unpack.js", "unpack.wasm"):
+        data = (HERE / "unpack" / name).read_bytes()
+        if (site / name).exists() and (site / name).read_bytes() != data:
+            (site / name).write_bytes(data)
+            changed = True
+    if changed:
+        path.write_text(s, encoding="utf-8")
+        build = listed(site)
+        stamp(site, build["version"], build["files"], (site / "sw.js").read_text(encoding="utf-8"))
 
 
 def only_app(site):
@@ -252,6 +283,7 @@ def main():
     if not only_check:
         if (site / BUILD).exists():
             print(f"{site}: has SolidCat's page already")
+            refresh(site)
         else:
             page(site)
             worker(site, files(site))
