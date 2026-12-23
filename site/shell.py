@@ -86,7 +86,8 @@ def files(site):
         (site / old).parent.rmdir()
     for pattern in ("solidcraft-mark.svg", "loading-logo.svg", "loading-*.css"):
         found = list(site.glob(pattern))
-        if pattern != "loading-logo.svg" and not found:
+        # The app's own build script may have replaced or dropped the two logos already; the check at the end finds any left.
+        if pattern == "loading-*.css" and not found:
             sys.exit(f"::error::{pattern}: not in the site; has SolidCraft renamed it?")
         for path in found:
             moved[path.name] = None
