@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the page around a built SolidCat its own: the cat's loading screen, SolidCat's icons and names, and none of
+"""Make the page around a built SolidCat its own. The cat is on its loading screen, the icons are SolidCat's, and there's none of
 SolidCraft's logo or icon files. Also the service worker shows a new version's page at once: SolidCraft's holds a
 launch back while it downloads an update (up to 24 s), and the tab stays blank for that long.
 
@@ -79,7 +79,7 @@ def page(site):
 
 
 def files(site):
-    """Rename the icons, and drop SolidCraft's logo and what the page no longer loads. Returns {old: new or None}."""
+    """Rename the icons. Drop SolidCraft's logo and the other files the page no longer loads. Returns {old: new or None}."""
     moved = {f"icons/{n}x{n}/io.tangencylabs.solidcraft.png": f"icons/solidcat-{n}.png" for n in (32, 256, 512)}
     for old, new in moved.items():
         (site / old).rename(site / new)
@@ -138,8 +138,14 @@ def worker(site, moved):
 """, "sw.js")
     s = once(s, "const UPDATE_TIMEOUT_MS = 20000;\n", "", "sw.js")
     s = s.replace("build.json", BUILD)
+    stamp(site, build["version"], kept, s)
+    (site / "build.json").unlink()
+
+
+def stamp(site, version, kept, s):
+    """Write the worker and the list with a version of their own, so browsers see the change."""
     digest = hashlib.sha256((json.dumps(kept) + s).encode()).hexdigest()[:16]
-    version = build["version"].rsplit("-", 1)[0] + "-" + digest
+    version = version.rsplit("-", 1)[0] + "-" + digest
     lines = [i for i, line in enumerate(s.split("\n")) if line.startswith("/* @build */ const VERSION = ")]
     if len(lines) != 1:
         sys.exit("::error::sw.js: no build line")
@@ -147,8 +153,61 @@ def worker(site, moved):
     rows[lines[0]] = f"/* @build */ const VERSION = {json.dumps(version)}, FILES = {json.dumps(kept, separators=(',', ':'))};"
     (site / "sw.js").write_text("\n".join(rows), encoding="utf-8")
     (site / BUILD).write_text(json.dumps({"version": version, "files": kept}, separators=(",", ":")), encoding="utf-8")
-    (site / "build.json").unlink()
     print(f"{site}: version {version}, {len(kept)} files kept")
+
+
+def packed(site):
+    """The app comes over the line packed with Brotli (pack.mjs made the file), on a page that shell.py made before too."""
+    app = only_app(site)
+    if not app.with_name(app.name + ".br").is_file():
+        sys.exit(f"::error::{app.name}.br is missing: run pack.mjs on the site first")
+    for name in ("unpack.js", "unpack.wasm"):
+        (site / name).write_bytes((HERE / "unpack" / name).read_bytes())
+    path = site / "index.html"
+    s = path.read_text(encoding="utf-8")
+    first = "  <script>\n    // Offline use and updates (sw.js"
+    s = once(s, first, (HERE / "unpack-page.html").read_text(encoding="utf-8") + first, "index.html")
+    # The app reads this link for the file's name. A media query that never matches keeps the browser from loading it.
+    s, n = re.subn(r'<link rel="preload" (?=href="[^"]*_bg\.wasm")', '<link rel="preload" media="not all" ', s)
+    if n != 1:
+        sys.exit(f"::error::index.html: expected one preload of the app, found {n}")
+    # An unpacked answer has no address of its own.
+    s = once(s, "const keepForWorker = async (response) => {", "const keepForWorker = async (response, address) => {", "index.html")
+    s = once(s, "file = response.url.slice(base.href.length);", "file = address.slice(base.href.length);", "index.html")
+    s = once(s, "if (!response.url.startsWith(base.href) ||", "if (!address.startsWith(base.href) ||", "index.html")
+    s = once(s, "await cache.put(response.url, new Response(body, { headers: response.headers }));",
+             'await cache.put(address, new Response(body, { headers: { "Content-Type": response.headers.get("Content-Type") || "application/wasm" } }));', "index.html")
+    s = once(s, "if (await caches.match(r.url)) return", "if (await caches.match(target)) return", "index.html")
+    s = once(s, "await keepForWorker(copy);", "await keepForWorker(copy, target);", "index.html")
+    path.write_text(s, encoding="utf-8")
+    build = json.loads((site / BUILD).read_text(encoding="utf-8"))
+    for entry in build["files"]:
+        if entry["file"] == "index.html":
+            data = path.read_bytes()
+            entry.update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+    s = (site / "sw.js").read_text(encoding="utf-8")
+    s = once(s, 'const RETIRE = VERSION === "dev";\n', 'const RETIRE = VERSION === "dev";\nif (!RETIRE) importScripts("unpack.js"); // SolidCat: solidcatUnpack\n', "sw.js")
+    s = once(s, "async function download(file, sha256, mode, signal) {\n", """\
+async function download(file, sha256, mode, signal) {
+  // SolidCat: the app from an earlier version that had the same one, else packed with Brotli, a third less over the
+  // line; then the plain file.
+  if (file.endsWith("_bg.wasm")) {
+    const packed = async () => new Response(await solidcatUnpack(url(file), { signal }));
+    for (const source of [() => caches.match(url(file)), packed]) {
+      const body = await source().then((response) => response?.arrayBuffer()).catch(() => null);
+      signal?.throwIfAborted();
+      if (body && hex(await crypto.subtle.digest("SHA-256", body)) === sha256) return [body, new Headers({ "Content-Type": "application/wasm" })];
+    }
+  }
+""", "sw.js")
+    stamp(site, build["version"], build["files"], s)
+
+
+def only_app(site):
+    found = list(site.glob("*_bg.wasm"))
+    if len(found) != 1:
+        sys.exit(f"::error::{site}: expected one app wasm, found {len(found)}")
+    return found[0]
 
 
 def check(site):
@@ -177,6 +236,9 @@ def check(site):
         bad.append("sw.js: another version than " + BUILD)
     if 'id="solidcat_nap"' not in (site / "index.html").read_text(encoding="utf-8"):
         bad.append("index.html: no cat on the loading screen")
+    for name in ("unpack.js", "unpack.wasm", only_app(site).name + ".br"):
+        if not (site / name).is_file():
+            bad.append(f"{name}: missing, so the app would come unpacked")
     for line in bad:
         print(f"::error::{line}")
     if bad:
@@ -193,6 +255,8 @@ def main():
         else:
             page(site)
             worker(site, files(site))
+        if not (site / "unpack.js").exists():
+            packed(site)
     check(site)
 
 

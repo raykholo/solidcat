@@ -263,6 +263,18 @@ jobs:
         run: |
           cp site-repo/site/og.png dist/web/og.png
           python3 site-repo/site/preview.py dist/web/index.html
+      # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.
+      # That takes 10 to 20 minutes per app, so the packed files are kept from run to run.
+      - uses: actions/cache@v4
+        if: steps.release.outputs.skip != 'true'
+        with:
+          path: packed-apps
+          key: packed-apps-${{ github.run_id }}
+          restore-keys: packed-apps-
+      - name: Pack the app
+        if: steps.release.outputs.skip != 'true'
+        timeout-minutes: 60
+        run: node site-repo/site/pack.mjs dist/web packed-apps
       # SolidCat's loading screen, icons, and names. It stops the build when anything of SolidCraft's logo is left.
       - name: SolidCat's own page
         if: steps.release.outputs.skip != 'true'
@@ -299,13 +311,14 @@ jobs:
       # its listed hash had kept it from installing, so the site never worked offline.
       - name: A stopped app shows a message, and the site works offline
         if: steps.release.outputs.skip != 'true'
-        timeout-minutes: 10
+        timeout-minutes: 25
         working-directory: site-repo/site/tests
         run: |
           python3 -m http.server 8767 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
           server=$!
           npm run stopped -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
           npm run offline -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
+          npm run loading -- "$GITHUB_WORKSPACE/dist/web" "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
       # Every feature announced in #solidcat-updates is in this build (site/tests/checklist.mjs). Nothing
       # deploys without it: a build once lost the coats and chonk that had been announced.
@@ -340,6 +353,7 @@ jobs:
           run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow learn-preview.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
           if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/web/learn-preview; then
             echo "kept the Learn preview from run $run"
+            node site-repo/site/pack.mjs dist/web/learn-preview packed-apps
             python3 site-repo/site/shell.py dist/web/learn-preview
           else
             echo "no Learn preview to keep"
