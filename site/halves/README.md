@@ -5,11 +5,11 @@ program in two with Binaryen's `wasm-split`: the first half (6.8 MB over the lin
 calls, and the second (43.7 MB) arrives while the page is already in use.
 
 - **What goes into the first half** comes from a recording: `record.mjs` opens a copy of exactly this build that notes its
-  calls, as 17 visitors (small and large windows, eight languages, phones and tablets, Chrome, Firefox, and Safari's
-  engine, with and without WebGPU, and from a link). It fits no other build, so every build is recorded anew.
+  calls, as 17 visitors (small and large windows, eight languages, phones, tablets, Chrome, Firefox, and Safari's
+  engine, with WebGPU, without it, and from a link). It fits no other build, so every build is recorded anew.
 - **Somebody who has been here before** waits for both halves, because the app opens with their designs.
 - **Clicks and keys** made before the second half is here wait for it, with a note of how much is still to come. When it
-  can't be had, the note says so and offers "Try again".
+  can't be had, the note says so. It then offers "Try again".
 - **When the start page itself calls a missing function**, it starts anew with both halves. That shouldn't happen: such
   a visitor belongs in `record.mjs`.
 - **Firefox gets the program whole** (`WHOLE` in `split.py`): it compiles the program anew on every visit, and two parts
