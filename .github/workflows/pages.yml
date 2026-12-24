@@ -341,6 +341,15 @@ jobs:
           npm run offline -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
           npm run loading -- "$GITHUB_WORKSPACE/dist/web" "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
+      # Firefox gets a cut site's program whole (site/split.py), a way that no check in Chromium takes. It has WebGL only with
+      # a screen, if a virtual one; halves.sh has installed that.
+      - name: Firefox gets the whole program
+        if: steps.release.outputs.skip != 'true' && env.HALVES == 'true'
+        timeout-minutes: 30
+        working-directory: site-repo/site/tests
+        run: |
+          npx playwright install firefox
+          BROWSER=firefox xvfb-run -a npm run loading -- "$GITHUB_WORKSPACE/dist/web" "$RUNNER_TEMP/solidcat-evidence/firefox"
       # Somebody has the live site open, or kept for offline use, and this one goes up. It can stop the deploy only when
       # either of the two is cut in halves; otherwise a failure is a warning.
       - name: Whoever has the live site gets this one
@@ -394,14 +403,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow learn-preview.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
-          if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/web/learn-preview; then
-            echo "kept the Learn preview from run $run"
+          # When GitHub can't be asked, this stops the deploy: without the preview, the one that is live would be gone.
+          bash site-repo/site/live-site.sh dist/web/learn-preview learn-preview.yml learn-preview
+          if [ -f dist/web/learn-preview/index.html ]; then
             node site-repo/site/pack.mjs dist/web/learn-preview packed-apps
             # A finished preview stays as learn-preview.yml built it. It may be cut in two.
             python3 site-repo/site/shell.py --keep dist/web/learn-preview
           else
-            echo "no Learn preview to keep"
+            echo "::warning::No recent run has a Learn preview that went live, so this site goes up without one"
           fi
       - uses: actions/configure-pages@v5
         if: steps.release.outputs.skip != 'true'
