@@ -61,7 +61,7 @@ function notice() {
   let failed = false;
   const draw = () => {
     if (failed || !box.isConnected) return;
-    text.textContent = state.total ? `Loading the rest of SolidCat: ${mb(state.arrived)} of ${mb(state.total)} MB. Then your click counts.` : "Loading the rest of SolidCat. Then your click counts.";
+    text.textContent = state.total ? `Loading the rest of SolidCat: ${mb(state.arrived)} of ${mb(state.total)} MB. What you clicked opens right after.` : "Loading the rest of SolidCat. What you clicked opens right after.";
   };
   addEventListener("solidcat-half", draw);
   return {
