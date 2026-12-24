@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The tools that make the app's program, with their versions and checksums: wasm-bindgen, and
-# Binaryen with wasm-opt and wasm-split. Run it before the long compile, so a missing tool stops the build in its first
+# The tools that make the app's program: wasm-bindgen, wasm-opt, and wasm-split (the last two are Binaryen's). Each has its
+# version and checksum here. Run it before the long compile, so a missing tool stops the build in its first
 # minutes. Trunk finds them on the PATH and fetches nothing itself.
 #   tools.sh <folder>             all of them; run it in the app's source, whose Cargo.lock names wasm-bindgen's version
 #   tools.sh <folder> binaryen    only Binaryen, to cut a site that is built already
