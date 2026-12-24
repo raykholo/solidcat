@@ -8,6 +8,7 @@
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { answers } from './answers.mjs';
 
 const [url, directory] = process.argv.slice(2);
 if (!url || !directory) throw new Error('usage: node stopped.mjs <url> <evidence directory>');
@@ -37,6 +38,7 @@ try {
   });
   await page.goto(url, { waitUntil: 'load', timeout: 180_000 });
   await page.waitForFunction(() => !!window.solidcraft?.request, null, { timeout: 180_000 });
+  expect(await answers(page), 'the whole app is running');
   await page.waitForTimeout(20_000);
   const message = page.locator('#solidcat_stopped');
   expect(await message.count() === 0, 'a running app shows no message');
