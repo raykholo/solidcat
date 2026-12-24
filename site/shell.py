@@ -6,6 +6,7 @@ launch back while it downloads an update (up to 24 s), and the tab stays blank f
   shell.py <built site's folder>          change it, then check it
   shell.py --check <built site's folder>  only check it
   shell.py --before-split <folder>        change it only as far as split.py needs; pack.mjs and shell.py come after that
+  shell.py --keep <folder>                leave a site that is finished as it is, byte for byte; finish any other
 
 It works on finished sites, so a page fix needs no new app build. Everything it replaces must be there: when
 SolidCraft renames a file or rewrites the page, this stops the deploy instead of leaving SolidCraft's logo in.
@@ -269,7 +270,8 @@ def stamp_of(site, name):
 
 HELPERS = ("compute-worker.js", "programs-ahead.js", "unpack.js")
 HELPERS_START, HELPERS_END = '  <script id="solidcat_helpers">\n', "  </script>\n"
-FIRST_WORKER = '  <script id="solidcraft_programs_ahead">\n'
+# The first script of the page that starts a worker: the app's own in versions that have it, else the download's.
+FIRST_WORKERS = ('  <script id="solidcraft_programs_ahead">\n', "  <script>\n    // SolidCat's download, packed")
 IMPORTS = re.compile(r'if \(!RETIRE\) (?:\{ self\.solidcatStamp = [^}]*\}|importScripts\("unpack\.js"\);)')
 
 
@@ -297,7 +299,8 @@ def helpers(site):
     page = (site / "index.html").read_text(encoding="utf-8")
     if HELPERS_START in page:
         page = cut(page, HELPERS_START, HELPERS_END, "", "index.html")
-    page = once(page, FIRST_WORKER, script + FIRST_WORKER, "index.html")
+    first = next((start for start in FIRST_WORKERS if start in page), FIRST_WORKERS[-1])
+    page = once(page, first, script + first, "index.html")
     sw = (site / "sw.js").read_text(encoding="utf-8")
     sw, n = IMPORTS.subn(lambda m: f'if (!RETIRE) {{ self.solidcatStamp = "?{stamps["unpack.js"]}"; importScripts("unpack.js?{stamps["unpack.js"]}"); }}', sw)
     if n != 1:
@@ -321,8 +324,8 @@ def only_app(site):
     return found[0]
 
 
-def check(site):
-    """SolidCraft's logo and icons are nowhere in the site, and the worker's list is true."""
+def wrong(site):
+    """What keeps a site from being finished: something of SolidCraft's logo or icons, a list that isn't true, or a missing file."""
     bad = []
     for path in sorted(p for p in site.rglob("*") if p.is_file()):
         name = path.relative_to(site).as_posix()
@@ -358,23 +361,33 @@ def check(site):
             bad.append(f"{name}: missing, so the app would come unpacked")
     if (site / "unpack.js").is_file() and helpers(site) != tuple((site / name).read_text(encoding="utf-8") for name in ("index.html", "sw.js")):
         bad.append("index.html, sw.js: a helper file's stamp isn't its contents'")
-    for line in bad:
-        print(f"::error::{line}")
     halves = list(site.glob("*_rest.wasm"))
     if halves and f"'./halves.js?{stamp_of(site, 'halves.js')}'" not in only_app(site).with_name(only_app(site).name.replace("_bg.wasm", ".js")).read_text(encoding="utf-8"):
-        print("::error::the app doesn't ask for halves.js with its stamp")
-        bad.append("halves.js")
+        bad.append("the app doesn't ask for halves.js with its stamp")
     if len(halves) > 1 or (halves and not all((site / name).is_file() for name in ("halves.js", halves[0].name + ".br", halves[0].name.replace("_rest.", "_whole.") + ".br"))):
-        print("::error::the app is cut in two, but its parts aren't all here")
-        bad.append("halves")
+        bad.append("the app is cut in two, but its parts aren't all here")
+    return bad
+
+
+def check(site):
+    """SolidCraft's logo and icons are nowhere in the site, and the worker's list is true."""
+    bad = wrong(site)
+    for line in bad:
+        print(f"::error::{line}")
     if bad:
         sys.exit(1)
     print(f"{site}: SolidCat's own page, nothing of SolidCraft's logo")
 
 
 def main():
-    only_check, before = sys.argv[1:2] == ["--check"], sys.argv[1:2] == ["--before-split"]
-    site = pathlib.Path(sys.argv[2 if only_check or before else 1])
+    only_check, before, keep = (sys.argv[1:2] == [option] for option in ("--check", "--before-split", "--keep"))
+    site = pathlib.Path(sys.argv[2 if only_check or before or keep else 1])
+    if keep and (site / BUILD).exists():
+        why = wrong(site)
+        if not why:
+            print(f"{site}: finished already, left as it is")
+            return
+        print(f"{site}: not finished ({why[0]})")
     if not only_check:
         if (site / BUILD).exists():
             print(f"{site}: has SolidCat's page already")
