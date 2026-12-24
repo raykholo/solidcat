@@ -40,7 +40,7 @@ const browsers = { firefox, webkit }, open = {};
 open.chrome = await chromium.launch({ channel: "chrome", args: process.env.SOFTWARE ? ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : ["--enable-unsafe-webgpu"] });
 let merged = null;
 for (const { name, all, webgl, engine = "chrome", ...options } of VISITORS) {
-  open[engine] ||= await browsers[engine].launch(engine === "firefox" && process.env.SOFTWARE ? { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.disabled": false, "gfx.webrender.software": true } } : {});
+  open[engine] ||= await browsers[engine].launch();
   const context = await open[engine].newContext({ ...options, serviceWorkers: "block" }), page = await context.newPage(), { width, height } = options.viewport;
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));

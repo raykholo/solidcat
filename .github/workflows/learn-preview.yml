@@ -212,7 +212,9 @@ jobs:
             tar -xzf binaryen.tar.gz; cd "$GITHUB_WORKSPACE"
           fi
           (cd site-repo/site/tests && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund && npx playwright install --with-deps firefox webkit)
-          SOFTWARE=1 /usr/bin/time -v site-repo/site/split.sh dist/learn-preview "$tools"
+          # Firefox and WebKit have WebGL only with a screen, if a virtual one, and Mesa's software graphics.
+          sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 > /dev/null
+          SOFTWARE=1 /usr/bin/time -v xvfb-run -a site-repo/site/split.sh dist/learn-preview "$tools"
           rm -rf site-repo/site/tests/node_modules
       # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.
       # That takes 10 to 20 minutes per app, so the packed files are kept from run to run.
