@@ -1,7 +1,7 @@
 // Which functions the start page calls: split.py puts exactly those into the first half.
 //   node record.mjs <site whose program notes its calls (wasm-split --instrument --profile-export=solidcat_write_profile)> <recording>
 // Several visitors: small and large windows, light, dark, other languages, a phone, and browsers without WebGPU, where
-// the app draws with WebGL, or with something after the address's question mark. Firefox and Safari (WebKit) call a few functions of their own. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
+// the app draws with WebGL, browsers that refuse to keep files, or with something after the address's question mark. Firefox and Safari (WebKit) call a few functions of their own. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
 import { chromium, firefox, webkit } from "@playwright/test";
 import fs from "node:fs";
 import http from "node:http";
@@ -37,11 +37,16 @@ const VISITORS = [
   { name: "en, WebGL", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", all: true, webgl: true },
   { name: "ko, WebGL, dark", viewport: { width: 1440, height: 900 }, locale: "ko-KR", colorScheme: "dark", webgl: true },
   { name: "phone, WebGL", viewport: { width: 390, height: 844 }, locale: "es-ES", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3, webgl: true },
+  // Browsers that refuse to keep anything, as Safari does with files in a private window. The app says so soon or late.
+  { name: "no files", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", refuses: ["files"] },
+  { name: "no files, late, WebGL", viewport: { width: 390, height: 844 }, locale: "en-US", colorScheme: "dark", refuses: ["files"], late: 4000, webgl: true },
+  { name: "Safari, keeps nothing", engine: "webkit", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", refuses: ["files", "databases", "copies", "asking"], late: 300 },
+  { name: "Firefox, keeps nothing", engine: "firefox", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", refuses: ["files", "databases", "copies", "asking"] },
 ];
 const browsers = { firefox, webkit }, open = {};
 open.chrome = await chromium.launch({ channel: "chrome", args: process.env.SOFTWARE ? ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : ["--enable-unsafe-webgpu"] });
 let merged = null;
-for (const { name, all, webgl, engine = "chrome", query = "", ...options } of VISITORS) {
+for (const { name, all, webgl, engine = "chrome", query = "", refuses = [], late = 0, ...options } of VISITORS) {
   open[engine] ||= await browsers[engine].launch();
   const context = await open[engine].newContext({ ...options, serviceWorkers: "block" }), page = await context.newPage(), { width, height } = options.viewport;
   const errors = [];
@@ -53,6 +58,13 @@ for (const { name, all, webgl, engine = "chrome", query = "", ...options } of VI
     const real = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...more) { const made = real.call(this, kind, ...more); if (made && this.id === "solidcraft_canvas") window.__drawn = kind; return made; };
   }, !!webgl || engine !== "chrome");
+  await page.addInitScript(([kinds, ms]) => {
+    const no = () => new Promise((_, reject) => setTimeout(() => reject(new DOMException("The operation failed for an unknown transient reason (e.g. out of memory).", "UnknownError")), ms));
+    if (kinds.includes("files") && globalThis.StorageManager) StorageManager.prototype.getDirectory = no;
+    if (kinds.includes("asking") && globalThis.StorageManager) StorageManager.prototype.persist = StorageManager.prototype.estimate = no;
+    if (kinds.includes("copies") && globalThis.CacheStorage) CacheStorage.prototype.open = CacheStorage.prototype.match = no;
+    if (kinds.includes("databases")) IDBFactory.prototype.open = () => { throw new DOMException("The operation is insecure.", "SecurityError"); };
+  }, [refuses, late]);
   await page.addInitScript(() => addEventListener("TrunkApplicationStarted", (e) => { window.__wasm = e.detail.wasm; }));
   const began = Date.now();
   await page.goto(`http://127.0.0.1:${server.address().port}/${query}`);
