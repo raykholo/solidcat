@@ -47,6 +47,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+      # The next checkout clears the folder, and the tools are needed before the site's own checkout further down.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.from_run }}
+      - name: Keep the site's scripts at hand
+        if: ${{ !inputs.from_run }}
+        run: cp -r site "$RUNNER_TEMP/site"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ !inputs.from_run }}
         with:
@@ -139,16 +145,7 @@ jobs:
       # same versions on the PATH it fetches nothing.
       - name: The build's tools, before the compile
         if: ${{ !inputs.from_run }}
-        run: |
-          bindgen=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock","rb"))["package"] if p["name"] == "wasm-bindgen"))')
-          [ "$bindgen" = 0.2.129 ] || { echo "::error::Cargo.lock has wasm-bindgen $bindgen: update the version and checksum in this step"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP/tools"
-          get() { curl -fsSL --retry 8 --retry-all-errors --connect-timeout 20 -o "$2" "$1" && echo "$3  $2" | sha256sum -c && tar -xzf "$2"; }
-          get https://github.com/rustwasm/wasm-bindgen/releases/download/0.2.129/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl.tar.gz bindgen.tar.gz 82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
-          get https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz binaryen.tar.gz e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
-          for bin in "$PWD/wasm-bindgen-0.2.129-x86_64-unknown-linux-musl" "$PWD/binaryen-version_123/bin"; do echo "$bin" >> "$GITHUB_PATH"; done
-          wasm-bindgen-0.2.129-x86_64-unknown-linux-musl/wasm-bindgen --version
-          binaryen-version_123/bin/wasm-opt --version
+        run: bash "$RUNNER_TEMP/site/tools.sh" "$RUNNER_TEMP/tools"
       - name: Build the web app with SolidCat and plugins on
         if: ${{ !inputs.from_run }}
         # wasm-bindgen alone has taken two hours here: the preview is larger than the live site build.
@@ -198,24 +195,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: site-repo
-      # The browsers that note what the start page calls (Chrome, Firefox, and WebKit) have no graphics card here and draw in software.
       - name: The app in two halves
         if: ${{ github.event_name == 'pull_request' || inputs.halves }}
         timeout-minutes: 60
-        run: |
-          if [ ! -f dist/learn-preview/solidcat-build.json ]; then python3 site-repo/site/shell.py --before-split dist/learn-preview; fi
-          tools="$RUNNER_TEMP/tools/binaryen-version_123/bin"
-          if [ ! -x "$tools/wasm-split" ]; then
-            mkdir -p "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP/tools"
-            curl -fsSL --retry 8 --retry-all-errors --connect-timeout 20 -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz
-            echo "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe  binaryen.tar.gz" | sha256sum -c
-            tar -xzf binaryen.tar.gz; cd "$GITHUB_WORKSPACE"
-          fi
-          (cd site-repo/site/tests && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund && npx playwright install --with-deps firefox webkit)
-          # Firefox and WebKit have WebGL only with a screen, if a virtual one, and Mesa's software graphics.
-          sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 > /dev/null
-          SOFTWARE=1 /usr/bin/time -v xvfb-run -a site-repo/site/split.sh dist/learn-preview "$tools"
-          rm -rf site-repo/site/tests/node_modules
+        run: bash site-repo/site/halves.sh dist/learn-preview "$RUNNER_TEMP/tools"
       # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.
       # That takes 10 to 20 minutes per app, so the packed files are kept from run to run.
       - uses: actions/cache@v4
@@ -240,16 +223,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A scheduled run with no new release succeeds without a site, so take the newest run that has one.
-          site=
-          for run in $(gh run list -R "$GITHUB_REPOSITORY" --workflow pages.yml --branch main --status success --limit 20 --json databaseId -q '.[].databaseId'); do
-            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" -q '[.artifacts[] | select(.name == "site-live" and (.expired | not))] | length')
-            if [ "$count" -gt 0 ]; then site=$run; break; fi
-          done
-          [ -n "$site" ] || { echo "::error::No recent Pages run has the live site"; exit 1; }
-          run=$site
-          echo "the live site is from run $run"
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n site-live -D dist/site
+          bash site-repo/site/live-site.sh dist/site
+          [ -f dist/site/index.html ] || { echo "::error::No recent Pages run has the live site"; exit 1; }
           node site-repo/site/pack.mjs dist/site packed-apps
           python3 site-repo/site/shell.py dist/site
           rm -rf dist/site/learn-preview

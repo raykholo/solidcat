@@ -7,7 +7,8 @@
     "checklist": "node checklist.mjs",
     "stopped": "node stopped.mjs",
     "offline": "node offline.mjs",
-    "loading": "node loading.mjs"
+    "loading": "node loading.mjs",
+    "update": "node update.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"

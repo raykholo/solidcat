@@ -30,6 +30,11 @@ on:
         description: "raykholo/solidcraft branch to apply (empty: CAT_BRANCH; or a branch to try before it becomes that)"
         type: string
         default: ""
+      halves:
+        description: "Cut the app in two, for a faster first visit (default: as the repo variable SOLIDCAT_HALVES says)"
+        type: choice
+        options: [default, "on", "off"]
+        default: default
 
 permissions:
   actions: read
@@ -68,11 +73,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip: ${{ steps.release.outputs.skip }}
-    timeout-minutes: 330
+    timeout-minutes: 355
+    env:
+      # The app in two halves (site/halves/README.md). Off until the repo variable SOLIDCAT_HALVES is 'true'; a run
+      # started by hand can choose for itself.
+      HALVES: ${{ inputs.halves == 'on' || (inputs.halves != 'off' && vars.SOLIDCAT_HALVES == 'true') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check Oxford commas throughout the site repository
         run: python3 scripts/oxford-check.py
+      # The app's checkout clears the folder, and the tools are needed before the site's own checkout further down.
+      - name: Keep the site's scripts at hand
+        run: cp -r site "$RUNNER_TEMP/site"
       - name: Find the latest SolidCraft release and the live site's
         id: release
         env:
@@ -177,6 +189,11 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: steps.release.outputs.skip != 'true'
+      # Trunk would fetch these only after the long compile, and wasm-split is needed later still. A tool that can't be had
+      # stops the build here, before the tests.
+      - name: The build's tools, before the compile
+        if: steps.release.outputs.skip != 'true' && env.HALVES == 'true'
+        run: bash "$RUNNER_TEMP/site/tools.sh" "$RUNNER_TEMP/tools"
       # The release wasm build peaks late (link and wasm-opt) at about 15 GB, and GitHub lost the runner twice during
       # the tests too. Both run in a capped scope below and swap here.
       - name: Give the runner 16 GB of swap
@@ -263,6 +280,10 @@ jobs:
         run: |
           cp site-repo/site/og.png dist/web/og.png
           python3 site-repo/site/preview.py dist/web/index.html
+      - name: The app in two halves
+        if: steps.release.outputs.skip != 'true' && env.HALVES == 'true'
+        timeout-minutes: 60
+        run: bash site-repo/site/halves.sh dist/web "$RUNNER_TEMP/tools"
       # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.
       # That takes 10 to 20 minutes per app, so the packed files are kept from run to run.
       - uses: actions/cache@v4
@@ -320,6 +341,29 @@ jobs:
           npm run offline -- http://127.0.0.1:8767/ "$RUNNER_TEMP/solidcat-evidence"
           npm run loading -- "$GITHUB_WORKSPACE/dist/web" "$RUNNER_TEMP/solidcat-evidence"
           kill "$server"
+      # Somebody has the live site open, or kept for offline use, and this one goes up. It can stop the deploy only when
+      # either of the two is cut in halves; otherwise a failure is a warning.
+      - name: Whoever has the live site gets this one
+        if: steps.release.outputs.skip != 'true'
+        timeout-minutes: 30
+        working-directory: site-repo/site/tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old="$RUNNER_TEMP/live-site" new="$GITHUB_WORKSPACE/dist/web"
+          cut() { compgen -G "$1/*_rest.wasm" > /dev/null; }
+          failed() {
+            if cut "$old" || cut "$new"; then echo "::error::$1"; exit 1; fi
+            echo "::warning::$1"
+          }
+          if ! bash ../live-site.sh "$old"; then
+            failed "The live site couldn't be fetched, so the update from it isn't checked"
+          elif [ ! -f "$old/index.html" ]; then
+            echo "::notice::There's no earlier site to update from, so the update isn't checked"
+          elif ! timeout 25m npm run update -- "$old" "$new" 8768 chromium; then
+            failed "Whoever has the live site doesn't get this one"
+          fi
+          rm -rf "$old"
       # Every feature announced in #solidcat-updates is in this build (site/tests/checklist.mjs). Nothing
       # deploys without it: a build once lost the coats and chonk that had been announced.
       - name: Every announced SolidCat feature is in the build
@@ -354,7 +398,8 @@ jobs:
           if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n learn-preview -D dist/web/learn-preview; then
             echo "kept the Learn preview from run $run"
             node site-repo/site/pack.mjs dist/web/learn-preview packed-apps
-            python3 site-repo/site/shell.py dist/web/learn-preview
+            # A finished preview stays as learn-preview.yml built it. It may be cut in two.
+            python3 site-repo/site/shell.py --keep dist/web/learn-preview
           else
             echo "no Learn preview to keep"
           fi
