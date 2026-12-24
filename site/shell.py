@@ -260,6 +260,60 @@ def refresh(site):
         stamp(site, build["version"], build["files"], (site / "sw.js").read_text(encoding="utf-8"))
 
 
+def stamp_of(site, name):
+    """A short stamp of a helper file, and of the file it loads itself."""
+    also = {"unpack.js": "unpack.wasm", "programs-ahead.js": "programs-ahead.json"}.get(name)
+    data = b"".join((site / file).read_bytes() for file in (name, also) if file and (site / file).is_file())
+    return hashlib.sha256(data).hexdigest()[:10]
+
+
+HELPERS = ("compute-worker.js", "programs-ahead.js", "unpack.js")
+HELPERS_START, HELPERS_END = '  <script id="solidcat_helpers">\n', "  </script>\n"
+FIRST_WORKER = '  <script id="solidcraft_programs_ahead">\n'
+IMPORTS = re.compile(r'if \(!RETIRE\) (?:\{ self\.solidcatStamp = [^}]*\}|importScripts\("unpack\.js"\);)')
+
+
+def helpers(site):
+    """
+    The page and the service worker as they ask for the helper files: with a stamp of their contents. These files keep
+    their names from version to version, and a browser holds on to a file for ten minutes (GitHub Pages). Without the
+    stamp, whoever had SolidCat open just before an update got the new page with the last version's helpers.
+    """
+    stamps = {name: stamp_of(site, name) for name in HELPERS if (site / name).is_file()}
+    script = f"""{HELPERS_START}    // The workers' files keep their names from version to version, and the browser may still hold the last version's.
+    // So the page asks for each with a stamp of its contents.
+    (() => {{
+      const stamps = {json.dumps(stamps)}, Plain = window.Worker, here = new URL("./", location.href).href;
+      if (!Plain) return;
+      window.Worker = class Worker extends Plain {{
+        constructor(address, options) {{
+          const url = new URL(address, document.baseURI), stamp = url.href.startsWith(here) && !url.search && stamps[url.href.slice(here.length)];
+          if (stamp) url.search = stamp;
+          super(stamp ? url : address, options);
+        }}
+      }};
+    }})();
+{HELPERS_END}"""
+    page = (site / "index.html").read_text(encoding="utf-8")
+    if HELPERS_START in page:
+        page = cut(page, HELPERS_START, HELPERS_END, "", "index.html")
+    page = once(page, FIRST_WORKER, script + FIRST_WORKER, "index.html")
+    sw = (site / "sw.js").read_text(encoding="utf-8")
+    sw, n = IMPORTS.subn(lambda m: f'if (!RETIRE) {{ self.solidcatStamp = "?{stamps["unpack.js"]}"; importScripts("unpack.js?{stamps["unpack.js"]}"); }}', sw)
+    if n != 1:
+        sys.exit(f"::error::sw.js: expected to load unpack.js once, found {n}")
+    return page, sw
+
+
+def stamped(site):
+    page, sw = helpers(site)
+    if page == (site / "index.html").read_text(encoding="utf-8") and sw == (site / "sw.js").read_text(encoding="utf-8"):
+        return
+    (site / "index.html").write_text(page, encoding="utf-8")
+    build = listed(site)
+    stamp(site, build["version"], build["files"], sw)
+
+
 def only_app(site):
     found = list(site.glob("*_bg.wasm"))
     if len(found) != 1:
@@ -302,9 +356,14 @@ def check(site):
     for name in ("unpack.js", "unpack.wasm", only_app(site).name + ".br"):
         if not (site / name).is_file():
             bad.append(f"{name}: missing, so the app would come unpacked")
+    if (site / "unpack.js").is_file() and helpers(site) != tuple((site / name).read_text(encoding="utf-8") for name in ("index.html", "sw.js")):
+        bad.append("index.html, sw.js: a helper file's stamp isn't its contents'")
     for line in bad:
         print(f"::error::{line}")
     halves = list(site.glob("*_rest.wasm"))
+    if halves and f"'./halves.js?{stamp_of(site, 'halves.js')}'" not in only_app(site).with_name(only_app(site).name.replace("_bg.wasm", ".js")).read_text(encoding="utf-8"):
+        print("::error::the app doesn't ask for halves.js with its stamp")
+        bad.append("halves.js")
     if len(halves) > 1 or (halves and not all((site / name).is_file() for name in ("halves.js", halves[0].name + ".br", halves[0].name.replace("_rest.", "_whole.") + ".br"))):
         print("::error::the app is cut in two, but its parts aren't all here")
         bad.append("halves")
@@ -327,6 +386,7 @@ def main():
             return
         if not (site / "unpack.js").exists():
             packed(site)
+        stamped(site)
         # The whole program comes packed or not at all (unpack-page.html takes the halves then): 230 MB less to host.
         for file in site.glob("*_whole.wasm"):
             if file.with_name(file.name + ".br").is_file():

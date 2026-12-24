@@ -34,7 +34,9 @@ def main():
     script = (site / f"{base}.js").read_text(encoding="utf-8")
     script = once(script, "    const { instance, module } = await __wbg_load(await module_or_path, imports);\n",
                   f"    const {{ instance, module }} = await halves(__wbg_load, module_or_path, imports, './{base}_rest.wasm');\n", f"{base}.js")
-    script = "import { halves } from './halves.js';\n" + script
+    (site / "halves.js").write_bytes((HERE / "halves" / "halves.js").read_bytes())
+    # With a stamp of its contents: its name stays, and a browser may still hold the last version's (shell.helpers).
+    script = f"import {{ halves }} from './halves.js?{shell.stamp_of(site, 'halves.js')}';\n" + script
     # Files are named after their contents, and a copy kept from another version is used by its name. So the cut app has a name of its own.
     digest = hashlib.sha256()
     for part in (first.read_bytes(), rest.read_bytes(), script.encode()):
@@ -47,7 +49,6 @@ def main():
     first.rename(site / f"{name}_bg.wasm")
     rest.rename(site / f"{name}_rest.wasm")
     (site / f"{name}.js").write_text(script.replace(base, name), encoding="utf-8")
-    (site / "halves.js").write_bytes((HERE / "halves" / "halves.js").read_bytes())
 
     path = site / "compute-worker.js"
     s = once(path.read_text(encoding="utf-8"), "const { glue, wasm, module } = event.data || {};\n",

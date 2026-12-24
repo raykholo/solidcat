@@ -10,7 +10,7 @@ class BrotliDecStream{__destroy_into_raw(){const e=this.__wbg_ptr;return this.__
 
 /** The unpacked bytes of `<url>.br` as a stream. `wire(arrived, total)` hears of every part that came over the line. */
 async function solidcatUnpack(url, options, wire = () => {}) {
-  const [response] = await Promise.all([fetch(url + ".br", options), solidcatBrotli.start({ module_or_path: new URL("unpack.wasm", self.location.href) })]);
+  const [response] = await Promise.all([fetch(url + ".br", options), solidcatBrotli.start({ module_or_path: new URL("unpack.wasm" + (self.solidcatStamp ?? self.location.search), self.location.href) })]);
   if (!response.ok || !response.body) throw new Error(`${url}.br: HTTP ${response.status}`);
   const total = Number(response.headers.get("Content-Length")) || 0;
   const source = response.body.getReader(), decoder = new solidcatBrotli.BrotliDecStream();
