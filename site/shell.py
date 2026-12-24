@@ -263,12 +263,12 @@ def refresh(site):
 
 def stamp_of(site, name):
     """A short stamp of a helper file, and of the file it loads itself."""
-    also = {"unpack.js": "unpack.wasm", "programs-ahead.js": "programs-ahead.json"}.get(name)
+    also = {"unpack.js": "unpack.wasm", "programs-ahead.js": "programs-ahead.json", "pipelines-ahead.js": "pipelines-ahead.json"}.get(name)
     data = b"".join((site / file).read_bytes() for file in (name, also) if file and (site / file).is_file())
     return hashlib.sha256(data).hexdigest()[:10]
 
 
-HELPERS = ("compute-worker.js", "programs-ahead.js", "unpack.js")
+HELPERS = ("compute-worker.js", "programs-ahead.js", "pipelines-ahead.js", "unpack.js")
 HELPERS_START, HELPERS_END = '  <script id="solidcat_helpers">\n', "  </script>\n"
 # The first script of the page that starts a worker: the app's own in versions that have it, else the download's.
 FIRST_WORKERS = ('  <script id="solidcraft_programs_ahead">\n', "  <script>\n    // SolidCat's download, packed")

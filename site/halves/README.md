@@ -14,7 +14,7 @@ calls, and the second (43.7 MB) arrives while the page is already in use.
   a visitor belongs in `record.mjs`.
 - **Firefox gets the program whole** (`WHOLE` in `split.py`): it compiles the program anew on every visit, and two parts
   take it 0.5 to 1 s longer than one. When the whole file can't be had, it takes the halves too.
-- **Helper files** (`unpack.js`, `halves.js`, `compute-worker.js`, and `programs-ahead.js`) are asked for with a stamp of
+- **Helper files** (`unpack.js`, `halves.js`, `compute-worker.js`, `programs-ahead.js`, and `pipelines-ahead.js`) are asked for with a stamp of
   their contents (`shell.py`). Without it, a browser that still held the last version's files never got past the loading screen.
 
 Before every release, run `tests/update.mjs` with the live site and the new one, in Chrome, Firefox, and WebKit, and
