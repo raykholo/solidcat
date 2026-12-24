@@ -116,12 +116,20 @@ def worker(site, moved):
     s = once(s, "    await drop(name, async () => !(await whole(name)) || ((await has(name, RETIRED)) && !(await inUse()).has(name)));\n",
              "    // SolidCat: a page can use a version that isn't kept as a whole yet.\n"
              "    await drop(name, async () => !(await inUse()).has(name) && (!(await whole(name)) || (await has(name, RETIRED))));\n", "sw.js")
-    s = once(s, "          if (await cache.match(url(file))) return;\n",
-             "          // SolidCat: the page may be downloading this file itself, and keeps it then (index.html).\n"
+    s = once(s, "if (await cache.match(url(file))) return;\n",
+             "// SolidCat: the page may be downloading this file itself, and keeps it then (index.html).\n"
              "          await navigator.locks.request(`fetching ${url(file)}`, { mode: \"shared\" }, () => {});\n"
              "          if (await cache.match(url(file))) return;\n", "sw.js")
+    # Versions that keep the plugin runtime and the cat's drawing once they're used: a page whose version isn't kept
+    # as a whole yet gets them from the network, like its other files.
+    offline = "      return now || new Response(\"This part of the app needs the internet"
+    if "OPTIONAL_LIST" in s:
+        s = once(s, offline, "      const net = now || (await whole(build)) ? null : await fetch(event.request).catch(() => null);\n"
+                 "      if (net) return net;\n" + offline, "sw.js")
     # From the version with language files on, the worker keeps the one in use as well.
     languages = "" if "keep(build.version, build.files);" in s else ", build.languages"
+    if "keep(build.version, build.files, build.languages, build.optional);" in s:
+        languages += ", build.optional"
     s = cut(s, f"  const download = keep(build.version, build.files{languages});\n", "  return page ? [page, name] : [kept, CACHE];\n", """\
   // SolidCat: show the new version's page and its loading screen at once. The page gets the files
   // that aren't kept yet from the network, and the new worker, which the browser installs meanwhile, keeps them all.
@@ -155,11 +163,13 @@ def stamp(site, version, kept, s):
         sys.exit("::error::sw.js: no build line")
     rows = s.split("\n")
     # The languages beside the page (id, file, and hash of each), in versions that have them.
-    languages = re.search(r", LANGUAGES = (\[.*\]);$", rows[lines[0]])
-    also = f", LANGUAGES = {languages[1]}" if languages else ""
+    # Then the files only some visits use (file, hash, and group of each), in versions that list them.
+    lists = re.search(r", LANGUAGES = (\[.*?\])(?:, OPTIONAL = (\[.*\]))?;$", rows[lines[0]])
+    extra = {name: json.loads(text) for name, text in zip(("languages", "optional"), lists.groups()) if text} if lists else {}
+    also = "".join(f", {name.upper()} = {json.dumps(entries, separators=(',', ':'))}" for name, entries in extra.items())
     rows[lines[0]] = f"/* @build */ const VERSION = {json.dumps(version)}, FILES = {json.dumps(kept, separators=(',', ':'))}{also};"
     (site / "sw.js").write_text("\n".join(rows), encoding="utf-8")
-    build = {"version": version, "files": kept, **({"languages": json.loads(languages[1])} if languages else {})}
+    build = {"version": version, "files": kept, **extra}
     (site / BUILD).write_text(json.dumps(build, separators=(",", ":")), encoding="utf-8")
     print(f"{site}: version {version}, {len(kept)} files kept")
 
@@ -277,7 +287,7 @@ def check(site):
     build = json.loads((site / BUILD).read_text(encoding="utf-8"))
     if len(build.get("languages", [])) != len(list((site / "languages").glob("*"))):
         bad.append(f"languages: {BUILD} doesn't list every language file")
-    for entry in [*build["files"], *build.get("languages", [])]:
+    for entry in [*build["files"], *build.get("languages", []), *build.get("optional", [])]:
         path = site / entry["file"]
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
             bad.append(f"{entry['file']}: not the file {BUILD} lists")
