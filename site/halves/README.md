@@ -26,7 +26,7 @@ It's off until somebody switches it on. The preview (`learn-preview.yml`) is cut
 With `from_run`, a preview that is cut already stays cut either way.
 
 1. Try it without a deploy: start the workflow **Pages** with `halves` on, `force` on, and `deploy` off. Its artifact
-   `web-dist` is the cut site. A run may take 355 minutes, and cutting and packing add to it; `quick` leaves out the unit tests.
+   `web-dist` is the cut site. A run may take 355 minutes. Cutting and packing add to it; `quick` leaves out the unit tests.
 2. Set the repo variable `SOLIDCAT_HALVES` to `true` (under Settings: Secrets and variables > Actions >
    Variables). From then on every build is cut, the daily one too.
 3. Start **Pages** with `force` on. Without it, a site that has the newest release already isn't built again.
