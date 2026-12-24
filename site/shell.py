@@ -5,6 +5,8 @@ launch back while it downloads an update (up to 24 s), and the tab stays blank f
 
   shell.py <built site's folder>          change it, then check it
   shell.py --check <built site's folder>  only check it
+  shell.py --before-split <folder>        change it only as far as split.py needs; pack.mjs and shell.py come after that
+  shell.py --keep <folder>                leave a site that is finished as it is, byte for byte; finish any other
 
 It works on finished sites, so a page fix needs no new app build. Everything it replaces must be there: when
 SolidCraft renames a file or rewrites the page, this stops the deploy instead of leaving SolidCraft's logo in.
@@ -115,12 +117,20 @@ def worker(site, moved):
     s = once(s, "    await drop(name, async () => !(await whole(name)) || ((await has(name, RETIRED)) && !(await inUse()).has(name)));\n",
              "    // SolidCat: a page can use a version that isn't kept as a whole yet.\n"
              "    await drop(name, async () => !(await inUse()).has(name) && (!(await whole(name)) || (await has(name, RETIRED))));\n", "sw.js")
-    s = once(s, "          if (await cache.match(url(file))) return;\n",
-             "          // SolidCat: the page may be downloading this file itself, and keeps it then (index.html).\n"
+    s = once(s, "if (await cache.match(url(file))) return;\n",
+             "// SolidCat: the page may be downloading this file itself, and keeps it then (index.html).\n"
              "          await navigator.locks.request(`fetching ${url(file)}`, { mode: \"shared\" }, () => {});\n"
              "          if (await cache.match(url(file))) return;\n", "sw.js")
+    # Versions that keep the plugin runtime and the cat's drawing once they're used: a page whose version isn't kept
+    # as a whole yet gets them from the network, like its other files.
+    offline = "      return now || new Response(\"This part of the app needs the internet"
+    if "OPTIONAL_LIST" in s:
+        s = once(s, offline, "      const net = now || (await whole(build)) ? null : await fetch(event.request).catch(() => null);\n"
+                 "      if (net) return net;\n" + offline, "sw.js")
     # From the version with language files on, the worker keeps the one in use as well.
     languages = "" if "keep(build.version, build.files);" in s else ", build.languages"
+    if "keep(build.version, build.files, build.languages, build.optional);" in s:
+        languages += ", build.optional"
     s = cut(s, f"  const download = keep(build.version, build.files{languages});\n", "  return page ? [page, name] : [kept, CACHE];\n", """\
   // SolidCat: show the new version's page and its loading screen at once. The page gets the files
   // that aren't kept yet from the network, and the new worker, which the browser installs meanwhile, keeps them all.
@@ -154,13 +164,19 @@ def stamp(site, version, kept, s):
         sys.exit("::error::sw.js: no build line")
     rows = s.split("\n")
     # The languages beside the page (id, file, and hash of each), in versions that have them.
-    languages = re.search(r", LANGUAGES = (\[.*\]);$", rows[lines[0]])
-    also = f", LANGUAGES = {languages[1]}" if languages else ""
+    # Then the files only some visits use (file, hash, and group of each), in versions that list them.
+    lists = re.search(r", LANGUAGES = (\[.*?\])(?:, OPTIONAL = (\[.*\]))?;$", rows[lines[0]])
+    extra = {name: json.loads(text) for name, text in zip(("languages", "optional"), lists.groups()) if text} if lists else {}
+    also = "".join(f", {name.upper()} = {json.dumps(entries, separators=(',', ':'))}" for name, entries in extra.items())
     rows[lines[0]] = f"/* @build */ const VERSION = {json.dumps(version)}, FILES = {json.dumps(kept, separators=(',', ':'))}{also};"
     (site / "sw.js").write_text("\n".join(rows), encoding="utf-8")
-    build = {"version": version, "files": kept, **({"languages": json.loads(languages[1])} if languages else {})}
+    build = {"version": version, "files": kept, **extra}
     (site / BUILD).write_text(json.dumps(build, separators=(",", ":")), encoding="utf-8")
     print(f"{site}: version {version}, {len(kept)} files kept")
+
+
+def kept_already(s):
+    return once(s, "            const copy = r.clone();\n", "            if (r.solidcatKept) return r.solidcatKept; // unpack.js keeps it\n            const copy = r.clone();\n", "index.html")
 
 
 def packed(site):
@@ -184,6 +200,7 @@ def packed(site):
     s = once(s, "if (!response.url.startsWith(base.href) ||", "if (!address.startsWith(base.href) ||", "index.html")
     s = once(s, "await cache.put(response.url, new Response(body, { headers: response.headers }));",
              'await cache.put(address, new Response(body, { headers: { "Content-Type": response.headers.get("Content-Type") || "application/wasm" } }));', "index.html")
+    s = kept_already(s)
     s = once(s, "if (await caches.match(r.url)) return", "if (await caches.match(target)) return", "index.html")
     s = once(s, "await keepForWorker(copy);", "await keepForWorker(copy, target);", "index.html")
     path.write_text(s, encoding="utf-8")
@@ -194,7 +211,7 @@ def packed(site):
 async function download(file, sha256, mode, signal) {
   // SolidCat: the app from an earlier version that had the same one, else packed with Brotli, a third less over the
   // line; then the plain file.
-  if (file.endsWith("_bg.wasm")) {
+  if (/_(bg|rest|whole)\\.wasm$/.test(file)) {
     const packed = async () => new Response(await solidcatUnpack(url(file), { signal }));
     for (const source of [() => caches.match(url(file)), packed]) {
       const body = await source().then((response) => response?.arrayBuffer()).catch(() => null);
@@ -229,6 +246,9 @@ def refresh(site):
             s = cut(s, start, end, (HERE / name).read_text(encoding="utf-8").replace("build.json", BUILD), "index.html")
         elif name != "unpack-page.html":  # packed() adds that one
             sys.exit(f"::error::index.html: nothing of {name} to refresh")
+    # Pages packed before unpack.js kept the file itself.
+    if "r.solidcatKept" not in s and "            const copy = r.clone();\n" in s and "SolidCat's download, packed" in s:
+        s = kept_already(s)
     changed = s != old
     for name in ("unpack.js", "unpack.wasm"):
         data = (HERE / "unpack" / name).read_bytes()
@@ -241,6 +261,62 @@ def refresh(site):
         stamp(site, build["version"], build["files"], (site / "sw.js").read_text(encoding="utf-8"))
 
 
+def stamp_of(site, name):
+    """A short stamp of a helper file, and of the file it loads itself."""
+    also = {"unpack.js": "unpack.wasm", "programs-ahead.js": "programs-ahead.json"}.get(name)
+    data = b"".join((site / file).read_bytes() for file in (name, also) if file and (site / file).is_file())
+    return hashlib.sha256(data).hexdigest()[:10]
+
+
+HELPERS = ("compute-worker.js", "programs-ahead.js", "unpack.js")
+HELPERS_START, HELPERS_END = '  <script id="solidcat_helpers">\n', "  </script>\n"
+# The first script of the page that starts a worker: the app's own in versions that have it, else the download's.
+FIRST_WORKERS = ('  <script id="solidcraft_programs_ahead">\n', "  <script>\n    // SolidCat's download, packed")
+IMPORTS = re.compile(r'if \(!RETIRE\) (?:\{ self\.solidcatStamp = [^}]*\}|importScripts\("unpack\.js"\);)')
+
+
+def helpers(site):
+    """
+    The page and the service worker as they ask for the helper files: with a stamp of their contents. These files keep
+    their names from version to version, and a browser holds on to a file for ten minutes (GitHub Pages). Without the
+    stamp, whoever had SolidCat open just before an update got the new page with the last version's helpers.
+    """
+    stamps = {name: stamp_of(site, name) for name in HELPERS if (site / name).is_file()}
+    script = f"""{HELPERS_START}    // The workers' files keep their names from version to version, and the browser may still hold the last version's.
+    // So the page asks for each with a stamp of its contents.
+    (() => {{
+      const stamps = {json.dumps(stamps)}, Plain = window.Worker, here = new URL("./", location.href).href;
+      if (!Plain) return;
+      window.Worker = class Worker extends Plain {{
+        constructor(address, options) {{
+          const url = new URL(address, document.baseURI), stamp = url.href.startsWith(here) && !url.search && stamps[url.href.slice(here.length)];
+          if (stamp) url.search = stamp;
+          super(stamp ? url : address, options);
+        }}
+      }};
+    }})();
+{HELPERS_END}"""
+    page = (site / "index.html").read_text(encoding="utf-8")
+    if HELPERS_START in page:
+        page = cut(page, HELPERS_START, HELPERS_END, "", "index.html")
+    first = next((start for start in FIRST_WORKERS if start in page), FIRST_WORKERS[-1])
+    page = once(page, first, script + first, "index.html")
+    sw = (site / "sw.js").read_text(encoding="utf-8")
+    sw, n = IMPORTS.subn(lambda m: f'if (!RETIRE) {{ self.solidcatStamp = "?{stamps["unpack.js"]}"; importScripts("unpack.js?{stamps["unpack.js"]}"); }}', sw)
+    if n != 1:
+        sys.exit(f"::error::sw.js: expected to load unpack.js once, found {n}")
+    return page, sw
+
+
+def stamped(site):
+    page, sw = helpers(site)
+    if page == (site / "index.html").read_text(encoding="utf-8") and sw == (site / "sw.js").read_text(encoding="utf-8"):
+        return
+    (site / "index.html").write_text(page, encoding="utf-8")
+    build = listed(site)
+    stamp(site, build["version"], build["files"], sw)
+
+
 def only_app(site):
     found = list(site.glob("*_bg.wasm"))
     if len(found) != 1:
@@ -248,8 +324,8 @@ def only_app(site):
     return found[0]
 
 
-def check(site):
-    """SolidCraft's logo and icons are nowhere in the site, and the worker's list is true."""
+def wrong(site):
+    """What keeps a site from being finished: something of SolidCraft's logo or icons, a list that isn't true, or a missing file."""
     bad = []
     for path in sorted(p for p in site.rglob("*") if p.is_file()):
         name = path.relative_to(site).as_posix()
@@ -268,8 +344,10 @@ def check(site):
     build = json.loads((site / BUILD).read_text(encoding="utf-8"))
     if len(build.get("languages", [])) != len(list((site / "languages").glob("*"))):
         bad.append(f"languages: {BUILD} doesn't list every language file")
-    for entry in [*build["files"], *build.get("languages", [])]:
+    for entry in [*build["files"], *build.get("languages", []), *build.get("optional", [])]:
         path = site / entry["file"]
+        if entry["file"].endswith("_whole.wasm") and path.with_name(path.name + ".br").is_file() and not path.exists():
+            continue  # there only packed (main)
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
             bad.append(f"{entry['file']}: not the file {BUILD} lists")
     if json.dumps(build["version"]) not in (site / "sw.js").read_text(encoding="utf-8"):
@@ -281,6 +359,19 @@ def check(site):
     for name in ("unpack.js", "unpack.wasm", only_app(site).name + ".br"):
         if not (site / name).is_file():
             bad.append(f"{name}: missing, so the app would come unpacked")
+    if (site / "unpack.js").is_file() and helpers(site) != tuple((site / name).read_text(encoding="utf-8") for name in ("index.html", "sw.js")):
+        bad.append("index.html, sw.js: a helper file's stamp isn't its contents'")
+    halves = list(site.glob("*_rest.wasm"))
+    if halves and f"'./halves.js?{stamp_of(site, 'halves.js')}'" not in only_app(site).with_name(only_app(site).name.replace("_bg.wasm", ".js")).read_text(encoding="utf-8"):
+        bad.append("the app doesn't ask for halves.js with its stamp")
+    if len(halves) > 1 or (halves and not all((site / name).is_file() for name in ("halves.js", halves[0].name + ".br", halves[0].name.replace("_rest.", "_whole.") + ".br"))):
+        bad.append("the app is cut in two, but its parts aren't all here")
+    return bad
+
+
+def check(site):
+    """SolidCraft's logo and icons are nowhere in the site, and the worker's list is true."""
+    bad = wrong(site)
     for line in bad:
         print(f"::error::{line}")
     if bad:
@@ -289,8 +380,14 @@ def check(site):
 
 
 def main():
-    only_check = sys.argv[1:2] == ["--check"]
-    site = pathlib.Path(sys.argv[2 if only_check else 1])
+    only_check, before, keep = (sys.argv[1:2] == [option] for option in ("--check", "--before-split", "--keep"))
+    site = pathlib.Path(sys.argv[2 if only_check or before or keep else 1])
+    if keep and (site / BUILD).exists():
+        why = wrong(site)
+        if not why:
+            print(f"{site}: finished already, left as it is")
+            return
+        print(f"{site}: not finished ({why[0]})")
     if not only_check:
         if (site / BUILD).exists():
             print(f"{site}: has SolidCat's page already")
@@ -298,9 +395,17 @@ def main():
         else:
             page(site)
             worker(site, files(site))
+        if before:
+            return
         if not (site / "unpack.js").exists():
             packed(site)
+        stamped(site)
+        # The whole program comes packed or not at all (unpack-page.html takes the halves then): 230 MB less to host.
+        for file in site.glob("*_whole.wasm"):
+            if file.with_name(file.name + ".br").is_file():
+                file.unlink()
     check(site)
 
 
-main()
+if __name__ == "__main__":
+    main()
