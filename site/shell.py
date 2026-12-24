@@ -210,7 +210,7 @@ def packed(site):
 async function download(file, sha256, mode, signal) {
   // SolidCat: the app from an earlier version that had the same one, else packed with Brotli, a third less over the
   // line; then the plain file.
-  if (/_(bg|rest)\\.wasm$/.test(file)) {
+  if (/_(bg|rest|whole)\\.wasm$/.test(file)) {
     const packed = async () => new Response(await solidcatUnpack(url(file), { signal }));
     for (const source of [() => caches.match(url(file)), packed]) {
       const body = await source().then((response) => response?.arrayBuffer()).catch(() => null);
@@ -289,6 +289,8 @@ def check(site):
         bad.append(f"languages: {BUILD} doesn't list every language file")
     for entry in [*build["files"], *build.get("languages", []), *build.get("optional", [])]:
         path = site / entry["file"]
+        if entry["file"].endswith("_whole.wasm") and path.with_name(path.name + ".br").is_file() and not path.exists():
+            continue  # there only packed (main)
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != entry["sha256"]:
             bad.append(f"{entry['file']}: not the file {BUILD} lists")
     if json.dumps(build["version"]) not in (site / "sw.js").read_text(encoding="utf-8"):
@@ -303,7 +305,7 @@ def check(site):
     for line in bad:
         print(f"::error::{line}")
     halves = list(site.glob("*_rest.wasm"))
-    if len(halves) > 1 or (halves and not all((site / name).is_file() for name in ("halves.js", halves[0].name + ".br"))):
+    if len(halves) > 1 or (halves and not all((site / name).is_file() for name in ("halves.js", halves[0].name + ".br", halves[0].name.replace("_rest.", "_whole.") + ".br"))):
         print("::error::the app is cut in two, but its parts aren't all here")
         bad.append("halves")
     if bad:
@@ -325,6 +327,10 @@ def main():
             return
         if not (site / "unpack.js").exists():
             packed(site)
+        # The whole program comes packed or not at all (unpack-page.html takes the halves then): 230 MB less to host.
+        for file in site.glob("*_whole.wasm"):
+            if file.with_name(file.name + ".br").is_file():
+                file.unlink()
     check(site)
 
 

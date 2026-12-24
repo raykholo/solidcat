@@ -34,12 +34,18 @@
       });
       window.fetch = async (...args) => {
         const url = new URL(String(args[0] instanceof Request ? args[0].url : args[0]), here).href;
-        if (!url.startsWith(here) || !url.endsWith("_bg.wasm")) return plain(...args);
+        if (!url.startsWith(here) || !/_(bg|whole)\.wasm$/.test(url)) return plain(...args);
         // The file is named after its contents, so an earlier version's copy is as good.
         const kept = window.caches && (await caches.match(url).catch(() => null));
         if (kept) return kept;
-        if (failedBefore()) return plain(...args);
-        return unpacked(url).catch((error) => { console.warn(`SolidCat takes the plain download: ${error.message}`); return plain(...args); });
+        // The whole program is there only packed. Its halves do instead (halves.js).
+        const other = () => {
+          if (!url.endsWith("_whole.wasm")) return plain(...args);
+          window.solidcatWhole = false;
+          return plain(url.replace("_whole.wasm", "_bg.wasm"));
+        };
+        if (failedBefore()) return other();
+        return unpacked(url).catch((error) => { console.warn(`SolidCat takes the plain download: ${error.message}`); return other(); });
       };
     })();
   </script>

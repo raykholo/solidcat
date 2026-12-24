@@ -118,6 +118,13 @@ function hold(shown) {
  * second half's file beside this one. Resolves to the first half once the app may start.
  */
 export async function halves(load, source, imports, address) {
+  // This browser gets the program whole (split.py WHOLE). The page takes that back when it had to load the first half.
+  if (globalThis.solidcatWhole) source = await source;
+  if (globalThis.solidcatWhole) {
+    const loaded = await load(source, imports);
+    state.here = performance.now();
+    return loaded;
+  }
   const url = new URL(address, import.meta.url).href, whole = !page || (await known()), shown = page ? notice() : null;
   state.both = page && whole;
   let table = null;

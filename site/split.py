@@ -13,6 +13,10 @@ import shell
 HERE = pathlib.Path(__file__).resolve().parent
 once = shell.once
 
+# Browsers that get the program whole, as before: Firefox compiles it anew on every visit, and two parts take it 0.5 to 1 s
+# longer than one (measured on 2026-12-24). A pattern for navigator.userAgent, in the page and in the service worker.
+WHOLE = r"/firefox\//i"
+
 
 def main():
     site, recording, tools = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
@@ -36,8 +40,10 @@ def main():
     for part in (first.read_bytes(), rest.read_bytes(), script.encode()):
         digest.update(hashlib.sha256(part).digest())
     name = f"solidcraft-web-{digest.hexdigest()[:16]}"
-    for old in (f"{base}_bg.wasm", f"{base}_bg.wasm.br", f"{base}.js"):
-        (site / old).unlink(missing_ok=True)
+    app.rename(site / f"{name}_whole.wasm")
+    if (site / f"{base}_bg.wasm.br").exists():
+        (site / f"{base}_bg.wasm.br").rename(site / f"{name}_whole.wasm.br")
+    (site / f"{base}.js").unlink()
     first.rename(site / f"{name}_bg.wasm")
     rest.rename(site / f"{name}_rest.wasm")
     (site / f"{name}.js").write_text(script.replace(base, name), encoding="utf-8")
@@ -46,7 +52,8 @@ def main():
     path = site / "compute-worker.js"
     s = once(path.read_text(encoding="utf-8"), "const { glue, wasm, module } = event.data || {};\n",
              "const { glue, wasm, module, second } = event.data || {};\n"
-             "      if (second instanceof WebAssembly.Module) self.solidcatSecondHalf = second; // SolidCat: halves.js\n", "compute-worker.js")
+             "      if (second instanceof WebAssembly.Module) self.solidcatSecondHalf = second; // SolidCat: halves.js\n"
+             "      else if (module instanceof WebAssembly.Module) self.solidcatWhole = true;\n", "compute-worker.js")
     path.write_text(s, encoding="utf-8")
 
     path = site / "index.html"
@@ -56,17 +63,26 @@ def main():
     if n != 1:
         sys.exit(f"::error::index.html: expected the app's script with its checksum once, found {n}")
     s = re.sub(rf'(<link rel="preload"[^>]*href="[^"]*{base}_bg\.wasm"[^>]*?) integrity="[^"]*"', r"\1", s)
+    s = once(s, f"module_or_path: './{base}_bg.wasm'", f"module_or_path: `./{base}_${{window.solidcatWhole ? 'whole' : 'bg'}}.wasm`", "index.html")
+    s = once(s, '<script type="module">\nimport init', f'<script>window.solidcatWhole = {WHOLE}.test(navigator.userAgent); // the program in one file, not in two halves</script>\n'
+             '<script type="module">\nimport init', "index.html")
     path.write_text(s.replace(base, name), encoding="utf-8")
 
     build = json.loads((site / shell.BUILD).read_text(encoding="utf-8"))
-    kept = {entry["file"].replace(base, name) for entry in build["files"]} | {f"{name}_rest.wasm", "halves.js"}
+    kept = {entry["file"].replace(base, name) for entry in build["files"]} | {f"{name}_rest.wasm", f"{name}_whole.wasm", "halves.js"}
     files = []
     for file in sorted(kept):
         data = (site / file).read_bytes()
         files.append({"file": file, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
     worker = (site / "sw.js").read_text(encoding="utf-8")
-    # A finished site's worker takes the packed file for the app; now there are two.
-    worker = worker.replace('  if (file.endsWith("_bg.wasm")) {\n', '  if (/_(bg|rest)\\.wasm$/.test(file)) {\n')
+    # A finished site's worker takes the packed file for the app; now there are three.
+    if '  if (file.endsWith("_bg.wasm")) {\n' in worker:
+        worker = once(worker, '  if (file.endsWith("_bg.wasm")) {\n', '  if (/_(bg|rest|whole)\\.wasm$/.test(file)) {\n', "sw.js")
+    worker = once(worker, 'const RETIRE = VERSION === "dev";\n', f"""const RETIRE = VERSION === "dev";
+// SolidCat: a browser keeps the program whole or in two halves, whichever its page loads (split.py).
+const OTHERS = {WHOLE}.test(navigator.userAgent) ? /_(bg|rest)\\.wasm$/ : /_whole\\.wasm$/;
+for (let i = FILES.length; i--; ) if (OTHERS.test(FILES[i].file)) FILES.splice(i, 1);
+""", "sw.js")
     shell.stamp(site, build["version"], files, worker)
     for file in site.rglob("*"):
         if file.is_file() and file.suffix in {".html", ".js", ".json"} and base in file.read_text(encoding="utf-8", errors="replace"):

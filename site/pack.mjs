@@ -14,9 +14,9 @@ const digest = async (...streams) => {
   await pipeline(...streams, async (source) => { for await (const part of source) hash.update(part); });
   return hash.digest("hex");
 };
-// Cut in two (split.py), the app has a second file, <name>_rest.wasm.
-const names = fs.readdirSync(site).filter((name) => /_(bg|rest)\.wasm$/.test(name)).sort();
-if (names.filter((name) => name.endsWith("_bg.wasm")).length !== 1 || names.length > 2) throw new Error(`${site}: expected one app, found ${names.join(", ") || "none"}`);
+// Cut in two (split.py), the app has a second file, <name>_rest.wasm, and <name>_whole.wasm for browsers that get it whole.
+const names = fs.readdirSync(site).filter((name) => /_(bg|rest|whole)\.wasm$/.test(name)).sort();
+if (names.filter((name) => name.endsWith("_bg.wasm")).length !== 1 || names.length > 3) throw new Error(`${site}: expected one app, found ${names.join(", ") || "none"}`);
 for (const name of names) await pack(name);
 
 async function pack(name) {
