@@ -60,7 +60,7 @@ async function solidcatPlain(url, wire) {
 }
 
 /**
- * Keep a file for offline use while it arrives, where sw.js looks for it, so nobody downloads it twice and the page has
+ * Keep a file for offline use while it arrives, where sw.js looks for it, so nobody downloads it twice, and the page has
  * no work with it. The file is named after its contents; a length other than the build's list gives means it isn't kept.
  */
 function solidcatKeep(url) {

@@ -1,6 +1,6 @@
 // SolidCat: the app's program comes in two halves (split.py cuts it). The first holds what the start page calls and is
 // all a first visit waits for. The second follows at once in the background. Clicks and keys count once it's here.
-// The app's own script calls this instead of loading the program itself, in the page and in the Forms worker.
+// The app's own script calls this instead of loading the program itself. The page does, and so does the Forms worker.
 const TRIES = 2, AGAIN = "solidcat-whole-start", KINDS = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu",
   "touchstart", "touchmove", "touchend", "touchcancel", "keydown", "keyup", "wheel", "paste", "copy", "cut", "dragover", "drop", "beforeinput", "input"];
 const page = typeof window === "object", state = (globalThis.solidcatHalves = { missing: [], arrived: 0, total: 0 });

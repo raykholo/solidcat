@@ -1,6 +1,6 @@
 // Which functions the start page calls: split.py puts exactly those into the first half.
 //   node record.mjs <site whose program notes its calls (wasm-split --instrument --profile-export=solidcat_write_profile)> <recording>
-// Several visitors: small and large windows, light and dark, other languages, a phone, and browsers without WebGPU, where
+// Several visitors: small and large windows, light, dark, other languages, a phone, and browsers without WebGPU, where
 // the app draws with WebGL, or with something after the address's question mark. Firefox and Safari (WebKit) call a few functions of their own. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
 import { chromium, firefox, webkit } from "@playwright/test";
 import fs from "node:fs";
@@ -68,7 +68,7 @@ for (const { name, all, webgl, engine = "chrome", query = "", ...options } of VI
   for (let y = 60; y < height; y += all ? 75 : 170) for (let x = 40; x < width; x += all ? 160 : 330) { await page.mouse.move(x, y); await page.waitForTimeout(all ? 900 : 700); }
   await page.mouse.move(width / 2, height / 2);
   if (!(engine === "webkit" && options.isMobile)) for (const by of [500, -500]) { await page.mouse.wheel(0, by); await page.waitForTimeout(500); }
-  // Resized, turned dark and light, left for another tab, and come back to.
+  // Resized, turned dark, turned light, left for another tab, and come back to.
   for (const [w, h] of [[height, width], [900, 600], [width, height]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(700); }
   for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme }); await page.waitForTimeout(800); }
   const other = await context.newPage();

@@ -14,7 +14,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 once = shell.once
 
 # Browsers that get the program whole, as before: Firefox compiles it anew on every visit, and two parts take it 0.5 to 1 s
-# longer than one (measured on 2026-12-24). A pattern for navigator.userAgent, in the page and in the service worker.
+# longer than one (measured on 2026-12-24). A pattern for navigator.userAgent; the page and the service worker use it.
 WHOLE = r"/firefox\//i"
 
 
