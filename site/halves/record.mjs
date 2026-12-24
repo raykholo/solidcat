@@ -20,6 +20,11 @@ const server = http.createServer((ask, answer) => {
 await new Promise((ready) => server.once("listening", ready));
 
 const VISITORS = [
+  { name: "Firefox", engine: "firefox", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light" },
+  { name: "Firefox, fr, dark", engine: "firefox", viewport: { width: 1440, height: 900 }, locale: "fr-FR", colorScheme: "dark" },
+  { name: "Safari", engine: "webkit", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light" },
+  { name: "iPad", engine: "webkit", viewport: { width: 1024, height: 768 }, locale: "en-US", colorScheme: "dark", hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
+  { name: "iPhone", engine: "webkit", viewport: { width: 390, height: 844 }, locale: "en-US", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3 },
   { name: "en, light", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", all: true },
   { name: "de, dark", viewport: { width: 1600, height: 1000 }, locale: "de-DE", colorScheme: "dark" },
   { name: "ja", viewport: { width: 1280, height: 720 }, locale: "ja-JP", colorScheme: "light" },
@@ -30,28 +35,31 @@ const VISITORS = [
   { name: "en, WebGL", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", all: true, webgl: true },
   { name: "ko, WebGL, dark", viewport: { width: 1440, height: 900 }, locale: "ko-KR", colorScheme: "dark", webgl: true },
   { name: "phone, WebGL", viewport: { width: 390, height: 844 }, locale: "es-ES", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3, webgl: true },
-  { name: "Firefox", engine: "firefox", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light" },
-  { name: "Firefox, fr, dark", engine: "firefox", viewport: { width: 1440, height: 900 }, locale: "fr-FR", colorScheme: "dark" },
-  { name: "Safari", engine: "webkit", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light" },
-  { name: "iPad", engine: "webkit", viewport: { width: 1024, height: 768 }, locale: "en-US", colorScheme: "dark", hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
-  { name: "iPhone", engine: "webkit", viewport: { width: 390, height: 844 }, locale: "en-US", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3 },
 ];
 const browsers = { firefox, webkit }, open = {};
 open.chrome = await chromium.launch({ channel: "chrome", args: process.env.SOFTWARE ? ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : ["--enable-unsafe-webgpu"] });
 let merged = null;
 for (const { name, all, webgl, engine = "chrome", ...options } of VISITORS) {
-  open[engine] ||= await browsers[engine].launch();
+  open[engine] ||= await browsers[engine].launch(engine === "firefox" && process.env.SOFTWARE ? { firefoxUserPrefs: { "webgl.force-enabled": true, "webgl.disabled": false, "gfx.webrender.software": true } } : {});
   const context = await open[engine].newContext({ ...options, serviceWorkers: "block" }), page = await context.newPage(), { width, height } = options.viewport;
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
+  const said = [];
+  page.on("console", (line) => said.push(`${line.type()}: ${line.text().slice(0, 200)}`));
   await page.addInitScript((none) => {
     if (none && navigator.gpu) Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined, configurable: true });
     const real = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...more) { const made = real.call(this, kind, ...more); if (made && this.id === "solidcraft_canvas") window.__drawn = kind; return made; };
   }, !!webgl || engine !== "chrome");
   await page.addInitScript(() => addEventListener("TrunkApplicationStarted", (e) => { window.__wasm = e.detail.wasm; }));
+  const began = Date.now();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.waitForFunction(() => window.solidcraft?.request && window.__wasm && !document.getElementById("solidcraft_loading"), null, { timeout: 180000 });
+  await page.waitForFunction(() => window.solidcraft?.request && window.__wasm && !document.getElementById("solidcraft_loading"), null, { timeout: 420000 }).catch(async (error) => {
+    const here = await page.evaluate(() => ({ drawn: window.__drawn, wasm: !!window.__wasm, app: !!window.solidcraft, webgl2: !!document.createElement("canvas").getContext("webgl2"), text: document.body.innerText.slice(0, 300) })).catch(String);
+    console.log(`${name}: the app did not start`, JSON.stringify(here), errors.join(" | "), said.slice(-12).join(" | "));
+    throw error;
+  });
+  console.log(`${name}: started after ${Math.round((Date.now() - began) / 1000)} s`);
   await page.waitForTimeout(3000);
   // The pointer passes over everything, and rests long enough for the hints to show.
   for (let y = 15; y < height; y += all ? 24 : 60) for (let x = 15; x < width; x += all ? 60 : 160) await page.mouse.move(x, y);
