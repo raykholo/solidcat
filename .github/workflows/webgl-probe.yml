@@ -1,0 +1,40 @@
+name: WebGL probe (scratch)
+on:
+  push:
+    branches: [lane/webgl-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: npm ci && npx playwright install --with-deps firefox webkit
+        working-directory: site/tests
+      - name: Which way gives WebGL2
+        working-directory: site/tests
+        run: |
+          sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 > /dev/null
+          cat > probe.mjs <<'JS'
+          import * as pw from "playwright";
+          const prefs = { "webgl.force-enabled": true, "webgl.disabled": false };
+          const more = { ...prefs, "security.sandbox.content.level": 0, "widget.dmabuf.force-enabled": false, "gfx.x11-egl.force-enabled": true };
+          for (const engine of ["firefox", "webkit"]) for (const headless of [true, false]) for (const [name, firefoxUserPrefs] of Object.entries({ none: {}, prefs, more })) {
+            if (engine === "webkit" && name !== "none") continue;
+            const way = `${process.env.WAY}: ${engine}, ${headless ? "headless" : "window"}, ${name}`;
+            try {
+              const browser = await pw[engine].launch({ headless, ...(engine === "firefox" ? { firefoxUserPrefs } : {}), timeout: 40000 });
+              const page = await browser.newPage();
+              const said = [];
+              page.on("console", (line) => said.push(line.text().slice(0, 300)));
+              const got = await page.evaluate(() => { const g = document.createElement("canvas").getContext("webgl2"); return g ? `${g.getParameter(g.RENDERER)}, 3D size ${g.getParameter(g.MAX_TEXTURE_SIZE)}` : null; });
+              console.log(`RESULT ${way}: ${got || "no WebGL2"} ${got ? "" : said.join(" | ")}`);
+              await browser.close();
+            } catch (error) { console.log(`RESULT ${way}: ${String(error.message).split("\n")[0]}`); }
+          }
+          JS
+          WAY="as it is" xvfb-run -a node probe.mjs || true
+          WAY="software GL" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe xvfb-run -a -s "-screen 0 1600x1200x24 +extension GLX" node probe.mjs
