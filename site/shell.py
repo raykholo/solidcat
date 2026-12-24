@@ -5,6 +5,7 @@ launch back while it downloads an update (up to 24 s), and the tab stays blank f
 
   shell.py <built site's folder>          change it, then check it
   shell.py --check <built site's folder>  only check it
+  shell.py --before-split <folder>        change it only as far as split.py needs; pack.mjs and shell.py come after that
 
 It works on finished sites, so a page fix needs no new app build. Everything it replaces must be there: when
 SolidCraft renames a file or rewrites the page, this stops the deploy instead of leaving SolidCraft's logo in.
@@ -163,6 +164,10 @@ def stamp(site, version, kept, s):
     print(f"{site}: version {version}, {len(kept)} files kept")
 
 
+def kept_already(s):
+    return once(s, "            const copy = r.clone();\n", "            if (r.solidcatKept) return r.solidcatKept; // unpack.js keeps it\n            const copy = r.clone();\n", "index.html")
+
+
 def packed(site):
     """The app comes over the line packed with Brotli (pack.mjs made the file), on a page that shell.py made before too."""
     app = only_app(site)
@@ -184,6 +189,7 @@ def packed(site):
     s = once(s, "if (!response.url.startsWith(base.href) ||", "if (!address.startsWith(base.href) ||", "index.html")
     s = once(s, "await cache.put(response.url, new Response(body, { headers: response.headers }));",
              'await cache.put(address, new Response(body, { headers: { "Content-Type": response.headers.get("Content-Type") || "application/wasm" } }));', "index.html")
+    s = kept_already(s)
     s = once(s, "if (await caches.match(r.url)) return", "if (await caches.match(target)) return", "index.html")
     s = once(s, "await keepForWorker(copy);", "await keepForWorker(copy, target);", "index.html")
     path.write_text(s, encoding="utf-8")
@@ -194,7 +200,7 @@ def packed(site):
 async function download(file, sha256, mode, signal) {
   // SolidCat: the app from an earlier version that had the same one, else packed with Brotli, a third less over the
   // line; then the plain file.
-  if (file.endsWith("_bg.wasm")) {
+  if (/_(bg|rest)\\.wasm$/.test(file)) {
     const packed = async () => new Response(await solidcatUnpack(url(file), { signal }));
     for (const source of [() => caches.match(url(file)), packed]) {
       const body = await source().then((response) => response?.arrayBuffer()).catch(() => null);
@@ -229,6 +235,9 @@ def refresh(site):
             s = cut(s, start, end, (HERE / name).read_text(encoding="utf-8").replace("build.json", BUILD), "index.html")
         elif name != "unpack-page.html":  # packed() adds that one
             sys.exit(f"::error::index.html: nothing of {name} to refresh")
+    # Pages packed before unpack.js kept the file itself.
+    if "r.solidcatKept" not in s and "            const copy = r.clone();\n" in s and "SolidCat's download, packed" in s:
+        s = kept_already(s)
     changed = s != old
     for name in ("unpack.js", "unpack.wasm"):
         data = (HERE / "unpack" / name).read_bytes()
@@ -283,14 +292,18 @@ def check(site):
             bad.append(f"{name}: missing, so the app would come unpacked")
     for line in bad:
         print(f"::error::{line}")
+    halves = list(site.glob("*_rest.wasm"))
+    if len(halves) > 1 or (halves and not all((site / name).is_file() for name in ("halves.js", halves[0].name + ".br"))):
+        print("::error::the app is cut in two, but its parts aren't all here")
+        bad.append("halves")
     if bad:
         sys.exit(1)
     print(f"{site}: SolidCat's own page, nothing of SolidCraft's logo")
 
 
 def main():
-    only_check = sys.argv[1:2] == ["--check"]
-    site = pathlib.Path(sys.argv[2 if only_check else 1])
+    only_check, before = sys.argv[1:2] == ["--check"], sys.argv[1:2] == ["--before-split"]
+    site = pathlib.Path(sys.argv[2 if only_check or before else 1])
     if not only_check:
         if (site / BUILD).exists():
             print(f"{site}: has SolidCat's page already")
@@ -298,9 +311,12 @@ def main():
         else:
             page(site)
             worker(site, files(site))
+        if before:
+            return
         if not (site / "unpack.js").exists():
             packed(site)
     check(site)
 
 
-main()
+if __name__ == "__main__":
+    main()
