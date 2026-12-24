@@ -1,7 +1,7 @@
 // Which functions the start page calls: split.py puts exactly those into the first half.
 //   node record.mjs <site whose program notes its calls (wasm-split --instrument --profile-export=solidcat_write_profile)> <recording>
 // Several visitors: small and large windows, light and dark, other languages, a phone, and browsers without WebGPU, where
-// the app draws with WebGL. Firefox and Safari (WebKit) call a few functions of their own. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
+// the app draws with WebGL, or with something after the address's question mark. Firefox and Safari (WebKit) call a few functions of their own. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
 import { chromium, firefox, webkit } from "@playwright/test";
 import fs from "node:fs";
 import http from "node:http";
@@ -26,6 +26,8 @@ const VISITORS = [
   { name: "iPad", engine: "webkit", viewport: { width: 1024, height: 768 }, locale: "en-US", colorScheme: "dark", hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
   { name: "iPhone", engine: "webkit", viewport: { width: 390, height: 844 }, locale: "en-US", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3 },
   { name: "en, light", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", all: true },
+  { name: "from a link", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", query: "?utm_source=a%20link&ref=b" },
+  { name: "Firefox, from a link", engine: "firefox", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", query: "?utm_source=a%20link" },
   { name: "de, dark", viewport: { width: 1600, height: 1000 }, locale: "de-DE", colorScheme: "dark" },
   { name: "ja", viewport: { width: 1280, height: 720 }, locale: "ja-JP", colorScheme: "light" },
   { name: "ar", viewport: { width: 1280, height: 720 }, locale: "ar", colorScheme: "light" },
@@ -39,7 +41,7 @@ const VISITORS = [
 const browsers = { firefox, webkit }, open = {};
 open.chrome = await chromium.launch({ channel: "chrome", args: process.env.SOFTWARE ? ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : ["--enable-unsafe-webgpu"] });
 let merged = null;
-for (const { name, all, webgl, engine = "chrome", ...options } of VISITORS) {
+for (const { name, all, webgl, engine = "chrome", query = "", ...options } of VISITORS) {
   open[engine] ||= await browsers[engine].launch();
   const context = await open[engine].newContext({ ...options, serviceWorkers: "block" }), page = await context.newPage(), { width, height } = options.viewport;
   const errors = [];
@@ -53,7 +55,7 @@ for (const { name, all, webgl, engine = "chrome", ...options } of VISITORS) {
   }, !!webgl || engine !== "chrome");
   await page.addInitScript(() => addEventListener("TrunkApplicationStarted", (e) => { window.__wasm = e.detail.wasm; }));
   const began = Date.now();
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.goto(`http://127.0.0.1:${server.address().port}/${query}`);
   await page.waitForFunction(() => window.solidcraft?.request && window.__wasm && !document.getElementById("solidcraft_loading"), null, { timeout: 420000 }).catch(async (error) => {
     const here = await page.evaluate(() => ({ drawn: window.__drawn, wasm: !!window.__wasm, app: !!window.solidcraft, webgl2: !!document.createElement("canvas").getContext("webgl2"), text: document.body.innerText.slice(0, 300) })).catch(String);
     console.log(`${name}: the app did not start`, JSON.stringify(here), errors.join(" | "), said.slice(-12).join(" | "));

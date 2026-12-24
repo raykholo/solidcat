@@ -7,8 +7,12 @@ const page = typeof window === "object", state = (globalThis.solidcatHalves = { 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const mb = (n) => Math.round(n / 1e6);
 
-/** Whether this browser has anything of SolidCat's: then the app opens with it and may need any part of the program. */
+/**
+ * Whether the app may need any part of the program at once: this browser has something of SolidCat's, which it opens
+ * with, or the address asks for something (`?sample`). What sites add to links they pass on asks for nothing.
+ */
 async function known() {
+  if ([...new URLSearchParams(location.search).keys()].some((key) => !/^(utm_\w+|fbclid|gclid|ref)$/.test(key))) return true;
   try {
     if (sessionStorage.getItem(AGAIN) === "1" || localStorage.length > 0) return true;
     return ((await indexedDB.databases?.()) || []).length > 0;
