@@ -118,6 +118,16 @@ function hold(shown) {
 }
 
 /**
+ * Hold the lock `name` until the answer is called. It may be called before the lock is there: another tab can have it,
+ * and a kept copy comes at once. Then the lock is given back as soon as it comes. Otherwise the service worker would wait for this page.
+ */
+export function holding(name) {
+  let over = false, end = () => {};
+  navigator.locks?.request(name, () => (over ? undefined : new Promise((resolve) => { end = resolve; }))).catch(() => {});
+  return () => { over = true; end(); };
+}
+
+/**
  * Load the program: `load(source, imports)` is the script's own loader for the first half at `source`, `address` the
  * second half's file beside this one. Resolves to the first half once the app may start.
  */
@@ -139,10 +149,9 @@ export async function halves(load, source, imports, address) {
   };
   imports.placeholder = new Proxy({}, { get: (_, index) => (...args) => (table && state.here ? table.get(Number(index))(...args) : missing(index)) });
   // The service worker keeps the second half too. It waits for this download, so the file isn't fetched twice.
-  let arrived = () => {}, storing = () => {};
-  const stored = new Promise((resolve) => { storing = resolve; });
-  if (page && navigator.locks) navigator.locks.request(`fetching ${url}`, () => new Promise((resolve) => { arrived = () => { resolve(); storing(); }; })).catch(() => {});
-  else arrived = storing;
+  let storing;
+  const stored = new Promise((resolve) => { storing = resolve; }), free = page ? holding(`fetching ${url}`) : () => {};
+  const arrived = () => { free(); storing(); };
   const ask = (error) => { arrived(); return shown ? shown.ask(error) : Promise.reject(error); };
   const early = whole ? (globalThis.solidcatSecondHalf ? Promise.resolve(globalThis.solidcatSecondHalf) : second(url, ask, () => arrived())) : null;
   early?.catch(() => {});
