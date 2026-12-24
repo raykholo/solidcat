@@ -198,7 +198,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: site-repo
-      # The browser that notes what the start page calls has no graphics card here; Chrome draws in software.
+      # The browsers that note what the start page calls (Chrome, Firefox, and WebKit) have no graphics card here and draw in software.
       - name: The app in two halves
         if: ${{ github.event_name == 'pull_request' || inputs.halves }}
         timeout-minutes: 60
@@ -211,7 +211,7 @@ jobs:
             echo "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe  binaryen.tar.gz" | sha256sum -c
             tar -xzf binaryen.tar.gz; cd "$GITHUB_WORKSPACE"
           fi
-          (cd site-repo/site/tests && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund)
+          (cd site-repo/site/tests && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund && npx playwright install --with-deps firefox webkit)
           SOFTWARE=1 /usr/bin/time -v site-repo/site/split.sh dist/learn-preview "$tools"
           rm -rf site-repo/site/tests/node_modules
       # The app packed with Brotli (site/unpack/unpack.js reads it): a third less over the line than the host's gzip.

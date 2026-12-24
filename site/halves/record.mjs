@@ -1,8 +1,8 @@
 // Which functions the start page calls: split.py puts exactly those into the first half.
 //   node record.mjs <site whose program notes its calls (wasm-split --instrument --profile-export=solidcat_write_profile)> <recording>
 // Several visitors: small and large windows, light and dark, other languages, a phone, and browsers without WebGPU, where
-// the app draws with WebGL. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
-import { chromium } from "@playwright/test";
+// the app draws with WebGL. Firefox and Safari (WebKit) call a few functions of their own. Each looks around and opens nothing. SOFTWARE=1 is for a computer without a graphics card.
+import { chromium, firefox, webkit } from "@playwright/test";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -30,18 +30,25 @@ const VISITORS = [
   { name: "en, WebGL", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light", all: true, webgl: true },
   { name: "ko, WebGL, dark", viewport: { width: 1440, height: 900 }, locale: "ko-KR", colorScheme: "dark", webgl: true },
   { name: "phone, WebGL", viewport: { width: 390, height: 844 }, locale: "es-ES", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3, webgl: true },
+  { name: "Firefox", engine: "firefox", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light" },
+  { name: "Firefox, fr, dark", engine: "firefox", viewport: { width: 1440, height: 900 }, locale: "fr-FR", colorScheme: "dark" },
+  { name: "Safari", engine: "webkit", viewport: { width: 1280, height: 800 }, locale: "en-US", colorScheme: "light" },
+  { name: "iPad", engine: "webkit", viewport: { width: 1024, height: 768 }, locale: "en-US", colorScheme: "dark", hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
+  { name: "iPhone", engine: "webkit", viewport: { width: 390, height: 844 }, locale: "en-US", colorScheme: "light", hasTouch: true, isMobile: true, deviceScaleFactor: 3 },
 ];
-const browser = await chromium.launch({ channel: "chrome", args: process.env.SOFTWARE ? ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : ["--enable-unsafe-webgpu"] });
+const browsers = { firefox, webkit }, open = {};
+open.chrome = await chromium.launch({ channel: "chrome", args: process.env.SOFTWARE ? ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] : ["--enable-unsafe-webgpu"] });
 let merged = null;
-for (const { name, all, webgl, ...options } of VISITORS) {
-  const context = await browser.newContext({ ...options, serviceWorkers: "block" }), page = await context.newPage(), { width, height } = options.viewport;
+for (const { name, all, webgl, engine = "chrome", ...options } of VISITORS) {
+  open[engine] ||= await browsers[engine].launch();
+  const context = await open[engine].newContext({ ...options, serviceWorkers: "block" }), page = await context.newPage(), { width, height } = options.viewport;
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 200)));
   await page.addInitScript((none) => {
-    if (none) Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined, configurable: true });
+    if (none && navigator.gpu) Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined, configurable: true });
     const real = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...more) { const made = real.call(this, kind, ...more); if (made && this.id === "solidcraft_canvas") window.__drawn = kind; return made; };
-  }, !!webgl);
+  }, !!webgl || engine !== "chrome");
   await page.addInitScript(() => addEventListener("TrunkApplicationStarted", (e) => { window.__wasm = e.detail.wasm; }));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(() => window.solidcraft?.request && window.__wasm && !document.getElementById("solidcraft_loading"), null, { timeout: 180000 });
@@ -50,7 +57,7 @@ for (const { name, all, webgl, ...options } of VISITORS) {
   for (let y = 15; y < height; y += all ? 24 : 60) for (let x = 15; x < width; x += all ? 60 : 160) await page.mouse.move(x, y);
   for (let y = 60; y < height; y += all ? 75 : 170) for (let x = 40; x < width; x += all ? 160 : 330) { await page.mouse.move(x, y); await page.waitForTimeout(all ? 900 : 700); }
   await page.mouse.move(width / 2, height / 2);
-  for (const by of [500, -500]) { await page.mouse.wheel(0, by); await page.waitForTimeout(500); }
+  if (!(engine === "webkit" && options.isMobile)) for (const by of [500, -500]) { await page.mouse.wheel(0, by); await page.waitForTimeout(500); }
   // Resized, turned dark and light, left for another tab, and come back to.
   for (const [w, h] of [[height, width], [900, 600], [width, height]]) { await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(700); }
   for (const colorScheme of ["dark", "light"]) { await page.emulateMedia({ colorScheme }); await page.waitForTimeout(800); }
@@ -61,7 +68,7 @@ for (const { name, all, webgl, ...options } of VISITORS) {
   await page.evaluate(() => { for (const type of ["blur", "focus", "online", "offline", "online", "pagehide", "pageshow", "visibilitychange"]) (type === "visibilitychange" ? document : window).dispatchEvent(new Event(type)); });
   await page.waitForTimeout(all ? 20000 : 4000);
   const drawn = await page.evaluate(() => window.__drawn);
-  if (drawn !== (webgl ? "webgl2" : "webgpu")) errors.push(`drawn with ${drawn}`);
+  if (drawn !== (webgl || engine !== "chrome" ? "webgl2" : "webgpu")) errors.push(`drawn with ${drawn}`);
   const text = await page.evaluate(() => {
     const wasm = window.__wasm, need = wasm.solidcat_write_profile(0, 0), at = (wasm.memory.grow(Math.ceil(need / 65536) + 1) * 65536) >>> 0;
     wasm.solidcat_write_profile(at, need);
@@ -84,7 +91,7 @@ for (const { name, all, webgl, ...options } of VISITORS) {
   await context.close();
 }
 function count(profile) { let n = 0; for (let i = 8; i < profile.length; i += 4) if (profile.readUInt32LE(i)) n++; return n; }
-await browser.close();
+for (const browser of Object.values(open)) await browser.close();
 server.close();
 fs.writeFileSync(recording, zlib.gzipSync(merged, { level: 9 }).toString("base64") + "\n");
 console.log(`${recording}: ${count(merged)} of ${(merged.length - 8) / 4} functions, ${fs.statSync(recording).size} bytes`);

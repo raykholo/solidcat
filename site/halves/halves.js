@@ -128,8 +128,10 @@ export async function halves(load, source, imports, address) {
   };
   imports.placeholder = new Proxy({}, { get: (_, index) => (...args) => (table && state.here ? table.get(Number(index))(...args) : missing(index)) });
   // The service worker keeps the second half too. It waits for this download, so the file isn't fetched twice.
-  let arrived = () => {};
-  if (page && navigator.locks) navigator.locks.request(`fetching ${url}`, () => new Promise((resolve) => { arrived = resolve; })).catch(() => {});
+  let arrived = () => {}, storing = () => {};
+  const stored = new Promise((resolve) => { storing = resolve; });
+  if (page && navigator.locks) navigator.locks.request(`fetching ${url}`, () => new Promise((resolve) => { arrived = () => { resolve(); storing(); }; })).catch(() => {});
+  else arrived = storing;
   const ask = (error) => { arrived(); return shown ? shown.ask(error) : Promise.reject(error); };
   const early = whole ? (globalThis.solidcatSecondHalf ? Promise.resolve(globalThis.solidcatSecondHalf) : second(url, ask, () => arrived())) : null;
   early?.catch(() => {});
@@ -158,9 +160,16 @@ export async function halves(load, source, imports, address) {
   if (whole) { await here; shown?.gone(); }
   else {
     const release = hold(shown);
+    // Scripts and tools wait too: window.solidcraft.request answers once everything is here.
+    let made;
+    Object.defineProperty(window, "solidcraft", { configurable: true, enumerable: true, get: () => made, set: (app) => {
+      const request = app?.request;
+      if (request && !state.here) app.request = (...args) => here.then(() => request.apply(app, args));
+      made = app;
+    } });
     here.then(() => {
       // The start page needed something too early. Nothing was typed or clicked yet, so it starts anew with everything.
-      if (state.anew) return location.reload();
+      if (state.anew) return stored.then(() => location.reload());
       shown.gone();
       release();
       dispatchEvent(new Event("solidcat-whole"));
