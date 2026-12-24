@@ -18,6 +18,6 @@ calls, and the second (43.7 MB) arrives while the page is already in use.
   their contents (`shell.py`). Without it, a browser that still held the last version's files never got past the loading screen.
 
 Before every release, run `tests/update.mjs` with the live site and the new one, in Chrome, Firefox, and WebKit, and
-`tests/refused.mjs` with the new one: visits whose browser refuses file storage, soon or late.
+`tests/refused.mjs` with the new one: visits whose browser refuses file storage.
 
 To go back to one file, start the workflow without `halves`; pages and kept files of either kind update to the other.
