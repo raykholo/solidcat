@@ -22,6 +22,9 @@ the app's top bar. From v0.1.0 on, desktop builds for Windows (x64), macOS (Appl
 the [releases page](https://github.com/raykholo/solidcat/releases). They are not signed: the release notes say how to
 get past the warning at the first start.
 
+The page can come in two halves, so that a first visit waits only for the smaller one. How to switch that on, and how to go
+back, is in [site/halves/README.md](site/halves/README.md).
+
 The app's source is the `solidcat-own-look` branch of
 [raykholo/solidcraft](https://github.com/raykholo/solidcraft), applied onto the newest public SolidCraft
 release by `site/apply.sh`. SolidCraft is free and open source; we add the cat and change nothing else.
