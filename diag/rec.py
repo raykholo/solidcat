@@ -83,14 +83,27 @@ NOTE_PIPELINES = """(() => {
   const canvas = "bgra8unorm";
   GPU.prototype.getPreferredCanvasFormat = () => canvas;
   const seen = window.__programs = { canvas, adapter: null, features: [], limits: {}, links: [] };
-  // Chrome's graphics process dies on some computers when it makes these pipelines in software, and
-  // takes seconds a picture on the others. What is asked for is only noted: the app gets a pipeline
-  // without a program in its place, nothing is drawn, and the errors that follow from it stay here.
+  // Drawn in software, a picture takes seconds. What is asked for is only noted: the app gets a
+  // pipeline without a program in its place, nothing is drawn, and the errors that follow stay here.
   GPUQueue.prototype.submit = () => {};
   Object.defineProperty(device, "onuncapturederror", { set() {}, get: () => null });
   const scope = device.popErrorScope;
   device.popErrorScope = function () { return scope.call(this).then(() => null); };
   const shader = device.createShaderModule;
+  // Chrome on Linux loses the device of a canvas it shows with WebGPU drawn in software, within a
+  // second or two. So the canvas is never given to it: the app gets a texture of its size to draw into.
+  const shown = GPUCanvasContext.prototype, canvases = new WeakMap();
+  shown.configure = function (wanted) { canvases.set(this, { wanted }); };
+  shown.unconfigure = function () { canvases.delete(this); };
+  shown.getConfiguration = function () { return canvases.get(this)?.wanted ?? null; };
+  shown.getCurrentTexture = function () {
+    const at = canvases.get(this), width = Math.max(this.canvas.width, 1), height = Math.max(this.canvas.height, 1);
+    if (at.texture?.width !== width || at.texture?.height !== height) {
+      const { device: on, format, usage = GPUTextureUsage.RENDER_ATTACHMENT, viewFormats = [] } = at.wanted;
+      at.texture = on.createTexture({ size: [width, height], format, usage, viewFormats });
+    }
+    return at.texture;
+  };
   const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
   for (const name of ["createShaderModule", "createBindGroupLayout", "createPipelineLayout"]) {
     const real = device[name];
