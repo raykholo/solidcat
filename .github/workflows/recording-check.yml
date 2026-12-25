@@ -1,0 +1,21 @@
+name: Recording check
+on:
+  push:
+    branches: [wip/recording-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 51690229307 -R ${{ github.repository }} -n learn-preview -D site
+      - run: google-chrome --version; python3 diag/check.py site 200
+      - if: always()
+        run: python3 diag/check.py site 200 --disable-gpu-watchdog
+      - if: always()
+        run: python3 diag/check.py site 200 --disable-gpu-watchdog --disable-gpu-vsync --disable-frame-rate-limit
