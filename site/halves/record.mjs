@@ -60,7 +60,8 @@ for (const { name, all, webgl, engine = "chrome", query = "", refuses = [], late
   }, !!webgl || engine !== "chrome");
   // A visitor with a graphics card gets WebGPU, and one whose browser draws it in software gets WebGL. The build
   // machine has only software: there the page is told of a card. Chrome on Linux also loses the device of a canvas it
-  // shows with WebGPU drawn in software, so the app draws into a texture of the canvas's size, which nobody sees.
+  // shows with WebGPU drawn in software, so the app gets a texture of the canvas's size, and nothing is drawn into it: a picture takes
+  // software so long that the next visitors would wait minutes for this one's.
   if (process.env.SOFTWARE && engine === "chrome" && !webgl) await page.addInitScript(() => {
     const says = (of, values) => { for (const [name, value] of Object.entries(values)) if (name in of) Object.defineProperty(of, name, { get: () => value, configurable: true }); };
     says(GPUAdapterInfo.prototype, { vendor: "nvidia", architecture: "lovelace", device: "", description: "", isFallbackAdapter: false });
@@ -77,6 +78,7 @@ for (const { name, all, webgl, engine = "chrome", query = "", refuses = [], late
       }
       return at.texture;
     };
+    GPUQueue.prototype.submit = () => {};
     const ask = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = function (wanted) { return ask.call(this, wanted).then((device) => { device.lost.then((lost) => { window.__lost = lost.message || lost.reason; }); return device; }); };
   });
