@@ -14,6 +14,14 @@ const ask = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevi
 window.__frames = 0; const f = () => { window.__frames++; requestAnimationFrame(f); }; requestAnimationFrame(f);
 })()"""
 w.NOTE_PIPELINES += note
+# Who destroys the device, and what is asked of it last.
+w.NOTE_PIPELINES += """;(() => { const at = () => Math.round(performance.now()), log = window.__log; const real = GPUDevice.prototype.destroy;
+GPUDevice.prototype.destroy = function () { log.push([at(), "destroy called", new Error().stack.slice(0, 900)]); if (!KEEP) real.call(this); };
+for (const n of ["requestAdapter"]) { const r = GPU.prototype[n]; GPU.prototype[n] = function (o) { log.push([at(), n, JSON.stringify(o ?? null), new Error().stack.split("\\n")[2]?.slice(0, 160)]); return r.call(this, o); }; }
+for (const n of ["createBuffer", "createTexture"]) { const r = GPUDevice.prototype[n]; let sum = 0; GPUDevice.prototype[n] = function (o) { sum++; window["__" + n] = [sum, at(), JSON.stringify(o).slice(0, 200)]; return r.call(this, o); }; }
+})()""".replace("KEEP", "true" if "keep" in extra else "false")
+if "draw" in extra: w.NOTE_PIPELINES = w.NOTE_PIPELINES.replace("GPUQueue.prototype.submit = () => {};", "")
+extra = [e for e in extra if e not in ("keep", "draw")]
 real = w.Tab.eval
 def ev(self, script):
     b = time.time()
@@ -25,7 +33,7 @@ seen = {"n": 0}
 rs = w.settle
 def settle(tab, *a, **k):
     r = rs(tab, *a, **k); seen["n"] += 1
-    say("settled", seen["n"], real(tab, "[window.__programs.links.length, window.__frames, JSON.stringify(window.__log.splice(0))]")); return r
+    say("settled", seen["n"], real(tab, "[window.__programs.links.length, window.__frames, JSON.stringify(window.__log.splice(0)), JSON.stringify([window.__createBuffer, window.__createTexture])]")); return r
 w.settle = settle
 RealChrome = w.Chrome
 class Chrome(RealChrome):

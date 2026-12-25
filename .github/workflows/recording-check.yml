@@ -14,8 +14,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download 51690229307 -R ${{ github.repository }} -n learn-preview -D site
-      - run: google-chrome --version; python3 diag/check.py site 200
+      - run: google-chrome --version; python3 diag/check.py site 60
       - if: always()
-        run: python3 diag/check.py site 200 --disable-gpu-watchdog
+        run: python3 diag/check.py site 150 keep
       - if: always()
-        run: python3 diag/check.py site 200 --disable-gpu-watchdog --disable-gpu-vsync --disable-frame-rate-limit
+        run: python3 diag/check.py site 120 draw
