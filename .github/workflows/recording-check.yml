@@ -8,10 +8,18 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download 51690229307 -R ${{ github.repository }} -n learn-preview -D site
-      - run: google-chrome --version; python3 diag/twice.py site 2>&1
+        run: gh run download 51705428123 -R ${{ github.repository }} -n learn-preview -D site
+      - run: |
+          curl -fsSL --retry 8 --retry-all-errors --connect-timeout 20 -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_123/binaryen-version_123-x86_64-linux.tar.gz
+          echo "e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe  binaryen.tar.gz" | sha256sum -c
+          tar -xzf binaryen.tar.gz
+          app=$(basename site/*_bg.wasm); rm -f site/*.br; mv "site/$app" whole.wasm
+          binaryen-version_123/bin/wasm-split --instrument --all-features whole.wasm -o "site/$app" --profile-export=solidcat_write_profile
+          python3 -c "import re; p='site/index.html'; t=open(p).read(); open(p,'w').write(re.sub(r'(<link rel=\"preload\"[^>]*_bg\.wasm\"[^>]*?) integrity=\"[^\"]*\"', r'\1', t))"
+      - run: cd site-tools && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund && sudo apt-get install -y -q xvfb libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 > /dev/null
+      - run: cd site-tools && ONLY='^(en, light|de, dark|phone|no files)$' SOFTWARE=1 xvfb-run -a node record-quick.mjs ../site ../start.txt

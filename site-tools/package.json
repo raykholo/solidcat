@@ -1,0 +1,15 @@
+{
+  "name": "solidcat-browser-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "solidcat": "node solidcat.mjs",
+    "checklist": "node checklist.mjs",
+    "stopped": "node stopped.mjs",
+    "offline": "node offline.mjs",
+    "loading": "node loading.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}
