@@ -58,6 +58,28 @@ for (const { name, all, webgl, engine = "chrome", query = "", refuses = [], late
     const real = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (kind, ...more) { const made = real.call(this, kind, ...more); if (made && this.id === "solidcraft_canvas") window.__drawn = kind; return made; };
   }, !!webgl || engine !== "chrome");
+  // A visitor with a graphics card gets WebGPU, and one whose browser draws it in software gets WebGL. The build
+  // machine has only software: there the page is told of a card. Chrome on Linux also loses the device of a canvas it
+  // shows with WebGPU drawn in software, so the app draws into a texture of the canvas's size, which nobody sees.
+  if (process.env.SOFTWARE && engine === "chrome" && !webgl) await page.addInitScript(() => {
+    const says = (of, values) => { for (const [name, value] of Object.entries(values)) if (name in of) Object.defineProperty(of, name, { get: () => value, configurable: true }); };
+    says(GPUAdapterInfo.prototype, { vendor: "nvidia", architecture: "lovelace", device: "", description: "", isFallbackAdapter: false });
+    says(GPUAdapter.prototype, { isFallbackAdapter: false });
+    const shown = GPUCanvasContext.prototype, canvases = new WeakMap();
+    shown.configure = function (wanted) { canvases.set(this, { wanted }); };
+    shown.unconfigure = function () { canvases.delete(this); };
+    shown.getConfiguration = function () { return canvases.get(this)?.wanted ?? null; };
+    shown.getCurrentTexture = function () {
+      const at = canvases.get(this), width = Math.max(this.canvas.width, 1), height = Math.max(this.canvas.height, 1);
+      if (at.texture?.width !== width || at.texture?.height !== height) {
+        const { device, format, usage = GPUTextureUsage.RENDER_ATTACHMENT, viewFormats = [] } = at.wanted;
+        at.texture = device.createTexture({ size: [width, height], format, usage, viewFormats });
+      }
+      return at.texture;
+    };
+    const ask = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = function (wanted) { return ask.call(this, wanted).then((device) => { device.lost.then((lost) => { window.__lost = lost.message || lost.reason; }); return device; }); };
+  });
   await page.addInitScript(([kinds, ms]) => {
     const no = () => new Promise((_, reject) => setTimeout(() => reject(new DOMException("The operation failed for an unknown transient reason (e.g. out of memory).", "UnknownError")), ms));
     if (kinds.includes("files") && globalThis.StorageManager) StorageManager.prototype.getDirectory = no;
@@ -91,6 +113,8 @@ for (const { name, all, webgl, engine = "chrome", query = "", refuses = [], late
   await page.waitForTimeout(all ? 20000 : 4000);
   const drawn = await page.evaluate(() => window.__drawn);
   if (drawn !== (webgl || engine !== "chrome" ? "webgl2" : "webgpu")) errors.push(`drawn with ${drawn}`);
+  const lost = await page.evaluate(() => window.__lost);
+  if (lost) errors.push(`the graphics device was lost: ${lost}`);
   const text = await page.evaluate(() => {
     const wasm = window.__wasm, need = wasm.solidcat_write_profile(0, 0), at = (wasm.memory.grow(Math.ceil(need / 65536) + 1) * 65536) >>> 0;
     wasm.solidcat_write_profile(at, need);
