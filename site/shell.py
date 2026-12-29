@@ -20,6 +20,17 @@ STOCK_ICONS = {  # sha256 of SolidCraft's own icon exports and mark, should a re
     line.split()[0] for line in (HERE / "stock-marks.txt").read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")
 }
 
+LEARN = "https://raykholo.github.io/solidcat/learn-preview/"
+LEARN_TITLE = "Learn CAD in your browser"
+LEARN_TEXT = "Short lessons for people who have never used CAD, one step at a time, in SolidCat. A preview: nothing to install."
+LEARN_ALT = "An orange cube with a green check mark, and the words: Learn CAD in your browser"
+LEARN_CARD = {
+    "description": LEARN_TEXT,
+    "og:title": LEARN_TITLE, "og:description": LEARN_TEXT, "og:url": LEARN,
+    "og:image": LEARN + "learn-card.png", "og:image:width": "1200", "og:image:height": "630", "og:image:alt": LEARN_ALT,
+    "twitter:title": LEARN_TITLE, "twitter:description": LEARN_TEXT, "twitter:image": LEARN + "learn-card.png", "twitter:image:alt": LEARN_ALT,
+}
+
 
 def once(text, old, new, where):
     found = text.count(old)
@@ -241,6 +252,25 @@ def refresh(site):
         stamp(site, build["version"], build["files"], (site / "sw.js").read_text(encoding="utf-8"))
 
 
+def card(site):
+    """The Learn preview is a page of its own, so a link to it shows its own title, text and picture."""
+    if not (site / "learn-preview.txt").exists():
+        return
+    path = site / "index.html"
+    old = s = path.read_text(encoding="utf-8")
+    for key, value in LEARN_CARD.items():
+        kind = "property" if key.startswith("og:") else "name"
+        s, n = re.subn(rf'<meta {kind}="{key}" content="[^"]*">', lambda _: f'<meta {kind}="{key}" content="{value}">', s)
+        if n != 1:
+            sys.exit(f"::error::index.html: expected one {key}, found {n}")
+    s = re.sub(r'<link rel="canonical" href="[^"]*">', f'<link rel="canonical" href="{LEARN}">', s)
+    (site / "learn-card.png").write_bytes((HERE / "learn-card.png").read_bytes())
+    if s != old:
+        path.write_text(s, encoding="utf-8")
+        build = listed(site)
+        stamp(site, build["version"], build["files"], (site / "sw.js").read_text(encoding="utf-8"))
+
+
 def only_app(site):
     found = list(site.glob("*_bg.wasm"))
     if len(found) != 1:
@@ -300,6 +330,7 @@ def main():
             worker(site, files(site))
         if not (site / "unpack.js").exists():
             packed(site)
+        card(site)
     check(site)
 
 
