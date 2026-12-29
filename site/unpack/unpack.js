@@ -10,7 +10,7 @@ class BrotliDecStream{__destroy_into_raw(){const e=this.__wbg_ptr;return this.__
 
 /** The unpacked bytes of `<url>.br` as a stream. `wire(arrived, total)` hears of every part that came over the line. */
 async function solidcatUnpack(url, options, wire = () => {}) {
-  const [response] = await Promise.all([fetch(url + ".br", options), solidcatBrotli.start({ module_or_path: new URL("unpack.wasm", self.location.href) })]);
+  const [response] = await Promise.all([fetch(url + ".br", options), solidcatBrotli.start({ module_or_path: new URL("unpack.wasm" + (self.solidcatStamp ?? self.location.search), self.location.href) })]);
   if (!response.ok || !response.body) throw new Error(`${url}.br: HTTP ${response.status}`);
   const total = Number(response.headers.get("Content-Length")) || 0;
   const source = response.body.getReader(), decoder = new solidcatBrotli.BrotliDecStream();
@@ -48,17 +48,58 @@ async function solidcatUnpack(url, options, wire = () => {}) {
   });
 }
 
+/** The plain file as a stream, counted like the packed one. */
+async function solidcatPlain(url, wire) {
+  const response = await fetch(url);
+  if (!response.ok || !response.body) throw new Error(`${url}: HTTP ${response.status}`);
+  // With the host's own packing the length isn't what arrives here, so there's no total to show.
+  const total = response.headers.get("Content-Encoding") ? 0 : Number(response.headers.get("Content-Length")) || 0;
+  let arrived = 0;
+  wire(arrived, total);
+  return response.body.pipeThrough(new TransformStream({ transform(bytes, out) { arrived += bytes.length; wire(arrived, total); out.enqueue(new Uint8Array(bytes)); } }));
+}
+
+/**
+ * Keep a file for offline use while it arrives, where sw.js looks for it, so nobody downloads it twice, and the page has
+ * no work with it. The file is named after its contents; a length other than the build's list gives means it isn't kept.
+ */
+function solidcatKeep(url) {
+  let out, size = 0;
+  const body = new ReadableStream({ start(controller) { out = controller; } }), base = new URL("./", self.location.href);
+  const stored = (async () => {
+    const build = await (await fetch(new URL("solidcat-build.json", base), { cache: "no-store" })).json();
+    const listed = build.files.find((entry) => new URL(entry.file, base).href === url);
+    if (!listed) return false;
+    const cache = await caches.open(`solidcraft-app ${base.pathname} ${build.version}`);
+    await cache.put(url, new Response(body, { headers: { "Content-Type": "application/wasm" } }));
+    if (size === listed.size) return true;
+    await cache.delete(url);
+    return false;
+  })().catch(() => false);
+  return {
+    add(bytes) { size += bytes.length; try { out.enqueue(bytes); } catch {} },
+    end() { try { out.close(); } catch {} return stored; },
+    fail(error) { try { out.error(error); } catch {} },
+  };
+}
+
 if (typeof DedicatedWorkerGlobalScope === "function" && self instanceof DedicatedWorkerGlobalScope) {
-  self.onmessage = async ({ data: url }) => {
+  self.onmessage = async ({ data }) => {
+    // halves.js asks for the plain file when the packed one has failed.
+    const { url, plain, keep } = typeof data === "string" ? { url: data } : data, wire = (arrived, total) => self.postMessage({ arrived, total });
+    const copy = keep ? solidcatKeep(url) : null;
     try {
-      const reader = (await solidcatUnpack(url, {}, (arrived, total) => self.postMessage({ arrived, total }))).getReader();
+      const reader = (await (plain ? solidcatPlain(url, wire) : solidcatUnpack(url, {}, wire))).getReader();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        copy?.add(value.slice());
         self.postMessage({ bytes: value }, [value.buffer]);
       }
       self.postMessage({ done: true });
+      self.postMessage({ kept: copy ? await copy.end() : false });
     } catch (error) {
+      copy?.fail(error);
       self.postMessage({ error: String((error && error.message) || error) });
     }
   };
