@@ -17,6 +17,8 @@ tags = {
     ("property", "og:description"): DESC,
     ("property", "og:url"): URL,
     ("property", "og:image"): IMG,
+    ("property", "og:image:width"): "1200",
+    ("property", "og:image:height"): "630",
     ("property", "og:image:alt"): ALT,
     ("name", "twitter:title"): TITLE,
     ("name", "twitter:description"): DESC,
